@@ -61,6 +61,7 @@ import {
 import { getAppointmentActions } from './appointmentActions';
 import { getAppointmentAuthorLines } from './appointmentAuthors';
 import api from '../../services/api';
+import { refreshAccountSettings } from '../../services/accountSettings';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import {
   archiveAppointment,
@@ -547,6 +548,16 @@ const AgendaScreen = () => {
     setServices(response.data || []);
   };
 
+  // Recursos opcionais que a dona liga em Configuracoes (desconto, duracao
+  // flexivel). Falhar aqui nao pode travar a agenda: fica a ultima leitura.
+  const syncAccountSettings = () => {
+    refreshAccountSettings().catch((error) => {
+      if (!isSessionExpiredError(error)) {
+        console.error('Erro ao atualizar recursos opcionais:', error.response?.data || error.message);
+      }
+    });
+  };
+
   const loadClientsAndServices = async () => {
     await Promise.all([
       loadClientAvailability(),
@@ -817,12 +828,14 @@ const AgendaScreen = () => {
     };
 
     bootstrap();
+    syncAccountSettings();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // A aba Agenda nao desmonta enquanto ela cadastra, edita ou exclui servicos
   // em outra tela, entao o catalogo e recarregado sempre que a agenda volta ao
-  // foco. O primeiro foco fica com o bootstrap.
+  // foco. O primeiro foco fica com o bootstrap. As preferencias da conta vem
+  // junto: a dona pode ter ligado um recurso em outro aparelho.
   const hasFocusedOnceRef = useRef(false);
   useFocusEffect(
     useCallback(() => {
@@ -834,6 +847,7 @@ const AgendaScreen = () => {
       loadServices().catch((error) => {
         console.error('Erro ao atualizar serviços:', error.response?.data || error.message);
       });
+      syncAccountSettings();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
   );
