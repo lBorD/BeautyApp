@@ -1,3 +1,4 @@
+import { clearAccountSettings } from './accountSettingsStore';
 import { clearAuthToken } from './authStorage';
 
 export const SESSION_EXPIRED_CODE = 'SESSION_EXPIRED';
@@ -9,7 +10,7 @@ export const setSessionExpiredHandler = (handler) => {
 };
 
 export const logout = async ({ reason = 'manual' } = {}) => {
-  await clearAuthToken();
+  await Promise.all([clearAuthToken(), clearAccountSettings()]);
 
   if (sessionExpiredHandler) {
     await sessionExpiredHandler({ reason });
