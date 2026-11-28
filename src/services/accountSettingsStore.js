@@ -15,7 +15,12 @@ let currentSettings = DEFAULT_ACCOUNT_SETTINGS;
 // Vira true na primeira leitura (cache ou API). Uma leitura de cache que
 // chegue depois da resposta da API nao pode voltar ao valor velho.
 let hasSettings = false;
+// Muda a cada logout. Resposta que saiu antes dele e da conta anterior, e nao
+// pode ser gravada depois.
+let sessionGeneration = 0;
 const listeners = new Set();
+
+export const getAccountSettingsGeneration = () => sessionGeneration;
 
 export const normalizeAccountSettings = (value) => SETTING_KEYS.reduce((settings, key) => ({
   ...settings,
@@ -71,6 +76,7 @@ export const hydrateAccountSettings = async () => {
 
 // No logout: a proxima conta nao pode herdar os recursos desta.
 export const clearAccountSettings = async () => {
+  sessionGeneration += 1;
   currentSettings = DEFAULT_ACCOUNT_SETTINGS;
   hasSettings = false;
   emit();
