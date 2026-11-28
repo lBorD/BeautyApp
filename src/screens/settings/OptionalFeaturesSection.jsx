@@ -1,0 +1,168 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import colors from '../../constants/colors';
+import useAccountSettings from '../../hooks/useAccountSettings';
+import { changeAccountSetting, refreshAccountSettings } from '../../services/accountSettings';
+import { isSessionExpiredError } from '../../services/sessionManager';
+
+const OPTIONAL_FEATURES = [
+  {
+    key: 'discountEnabled',
+    title: 'Desconto',
+    description: 'Aplicar desconto em R$ ou % ao agendar.',
+  },
+  {
+    key: 'flexibleDurationEnabled',
+    title: 'Duração flexível',
+    description: 'Ajustar o tempo de um atendimento sem mudar o serviço.',
+  },
+];
+
+// Secao so da dona. Cada recurso desligado some do agendamento, para quem nao
+// usa nao ter campo a mais na tela.
+const OptionalFeaturesSection = () => {
+  const settings = useAccountSettings();
+  const [loading, setLoading] = useState(true);
+  const [savingKey, setSavingKey] = useState(null);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    refreshAccountSettings()
+      .catch((error) => {
+        if (!isSessionExpiredError(error)) {
+          console.error('Erro ao carregar recursos opcionais:', error.response?.data || error.message);
+        }
+      })
+      .finally(() => {
+        if (isMounted) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleToggle = async (key, value) => {
+    if (savingKey) {
+      return;
+    }
+
+    setSavingKey(key);
+
+    try {
+      await changeAccountSetting(key, value);
+    } catch (error) {
+      if (!isSessionExpiredError(error)) {
+        console.error('Erro ao salvar recurso opcional:', error.response?.data || error.message);
+        Alert.alert('Erro', 'Não foi possível salvar agora. Tente novamente.');
+      }
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <View style={styles.sectionTitleRow}>
+          <Ionicons name="options-outline" size={22} color={colors.primary} />
+          <Text style={styles.sectionTitle}>Recursos opcionais</Text>
+        </View>
+        {(loading || savingKey !== null) && <ActivityIndicator size="small" color={colors.primary} />}
+      </View>
+
+      <Text style={styles.helperText}>
+        Ligue só o que você usa no dia a dia. Vale também para quem agenda com você.
+      </Text>
+
+      {OPTIONAL_FEATURES.map((feature) => (
+        <View key={feature.key} style={styles.featureRow}>
+          <View style={styles.featureText}>
+            <Text style={styles.featureTitle}>{feature.title}</Text>
+            <Text style={styles.featureDescription}>{feature.description}</Text>
+          </View>
+          <Switch
+            value={settings[feature.key]}
+            onValueChange={(value) => handleToggle(feature.key, value)}
+            disabled={savingKey !== null}
+            trackColor={{ false: colors.lightGray, true: colors.primary }}
+            thumbColor={colors.white}
+            ios_backgroundColor={colors.lightGray}
+            accessibilityLabel={feature.title}
+            accessibilityHint={feature.description}
+          />
+        </View>
+      ))}
+    </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  section: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    padding: 16,
+    marginBottom: 16,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 12,
+  },
+  sectionTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  sectionTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  helperText: {
+    marginTop: 8,
+    color: colors.darkGray,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  featureRow: {
+    marginTop: 14,
+    paddingTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  featureText: {
+    flexShrink: 1,
+  },
+  featureTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  featureDescription: {
+    marginTop: 2,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.darkGray,
+  },
+});
+
+export default OptionalFeaturesSection;
