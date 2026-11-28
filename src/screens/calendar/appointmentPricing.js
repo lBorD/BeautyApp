@@ -61,14 +61,16 @@ const toCents = (value) => Math.round(Number(value || 0) * 100);
 
 const hasDiscountValue = (discount) => Boolean(discount) && Number(discount.value) > 0;
 
-// Mesma regra de arredondamento do servidor: percentual aplicado em centavos.
+// Mesma regra de arredondamento do servidor: percentual aplicado em centavos,
+// com o % em centesimos de ponto para a conta ficar toda em inteiros (em ponto
+// flutuante, R$ 7,50 com 17,4% dava R$ 1,30 em vez de R$ 1,31).
 export const calculateDiscountAmount = (subtotal, discount) => {
   if (!hasDiscountValue(discount)) {
     return 0;
   }
 
   const discountCents = discount.type === 'percent'
-    ? Math.round((toCents(subtotal) * Number(discount.value)) / 100)
+    ? Math.round((toCents(subtotal) * toCents(discount.value)) / 10000)
     : toCents(discount.value);
 
   return discountCents / 100;

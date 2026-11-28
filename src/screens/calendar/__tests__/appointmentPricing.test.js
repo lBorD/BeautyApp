@@ -229,6 +229,11 @@ describe('desconto do atendimento', () => {
     expect(calculateDiscountedTotal(99.99, discount)).toBe(84.99);
   });
 
+  it('meio centavo exato arredonda para cima, como o servidor', () => {
+    expect(calculateDiscountAmount(7.5, { type: 'percent', value: 17.4 })).toBe(1.31);
+    expect(calculateDiscountedTotal(7.5, { type: 'percent', value: 17.4 })).toBe(6.19);
+  });
+
   it('sem desconto o total e a soma dos servicos', () => {
     expect(calculateDiscountAmount(120, null)).toBe(0);
     expect(calculateDiscountedTotal(120, null)).toBe(120);
