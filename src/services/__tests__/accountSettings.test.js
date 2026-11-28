@@ -143,6 +143,40 @@ describe('preferencias da conta', () => {
     expect(store.getAccountSettings().discountEnabled).toBe(false);
   });
 
+  it('sessao que expira durante a alteracao nao grava as preferencias da conta anterior', async () => {
+    const { AsyncStorage, accountAPI, store, service } = loadModules();
+    await store.setAccountSettings({ discountEnabled: true });
+    const saving = deferred();
+    accountAPI.patchAccountSettings.mockReturnValue(saving.promise);
+
+    const changing = service.changeAccountSetting('flexibleDurationEnabled', true);
+    await flushPromises();
+    // O interceptor da API faz o logout antes de o erro chegar aqui.
+    await store.clearAccountSettings();
+    AsyncStorage.setItem.mockClear();
+    saving.reject(new Error('Sessão expirada'));
+
+    await expect(changing).rejects.toThrow('Sessão expirada');
+    expect(store.getAccountSettings()).toEqual({
+      discountEnabled: false,
+      flexibleDurationEnabled: false,
+    });
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+  });
+
+  it('leitura que chega depois do logout e descartada', async () => {
+    const { accountAPI, store, service } = loadModules();
+    const reading = deferred();
+    accountAPI.fetchAccountSettings.mockReturnValue(reading.promise);
+
+    const refreshing = service.refreshAccountSettings();
+    await store.clearAccountSettings();
+    reading.resolve({ discountEnabled: true, flexibleDurationEnabled: true });
+    await refreshing;
+
+    expect(store.getAccountSettings().discountEnabled).toBe(false);
+  });
+
   it('logout volta ao padrao e apaga o cache', async () => {
     const { AsyncStorage, store } = loadModules();
     await store.setAccountSettings({ discountEnabled: true });

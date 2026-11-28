@@ -10,6 +10,7 @@ import {
 import colors from '../../constants/colors';
 import {
   DURATION_STEP_MINUTES,
+  MAX_DURATION_MINUTES,
   MIN_DURATION_MINUTES,
   calculateEndAt,
   clampDuration,
@@ -86,7 +87,14 @@ const DurationEditor = ({
   // Rolagem feita pelo codigo (abrir, digitar, voltar ao padrao) nao pode
   // virar valor: um 32 digitado cairia na marca do 30.
   const isProgrammaticScrollRef = useRef(true);
+  // Enquanto o dedo esta na regua (ou ela ainda desliza), o gesto manda: nada
+  // grava no formulario nem reposiciona a regua por fora.
+  const isDraggingRef = useRef(false);
+  const isMomentumRef = useRef(false);
   const isTypingRef = useRef(false);
+  const inputRef = useRef(null);
+  // Arrastar a regua com o teclado aberto descarta o que estava sendo digitado.
+  const skipNextBlurRef = useRef(false);
   const [draft, setDraft] = useState(String(value));
   const [typingError, setTypingError] = useState('');
   // Fixo de proposito: um contentOffset que muda a cada renderizacao faz a
@@ -114,6 +122,10 @@ const DurationEditor = ({
   useEffect(() => {
     valueRef.current = value;
 
+    if (isDraggingRef.current || isMomentumRef.current) {
+      return;
+    }
+
     if (value !== liveValueRef.current) {
       showLiveValue(value);
       scrollToValue(value);
@@ -131,6 +143,12 @@ const DurationEditor = ({
     }
   }, []);
 
+  // Fim do deslize, avisado pela plataforma ou deduzido pelo timer.
+  const settleRuler = useCallback(() => {
+    isMomentumRef.current = false;
+    commitLiveValue();
+  }, [commitLiveValue]);
+
   const handleScroll = useCallback((event) => {
     if (isProgrammaticScrollRef.current) {
       return;
@@ -141,27 +159,74 @@ const DurationEditor = ({
       showLiveValue(minutes);
     }
 
+    // Com o dedo na regua nao grava: so ao soltar. O timer cobre a plataforma
+    // que nao avisar o fim do deslize.
     clearTimeout(commitTimerRef.current);
-    commitTimerRef.current = setTimeout(commitLiveValue, COMMIT_DELAY_MS);
-  }, [commitLiveValue, showLiveValue]);
+    if (!isDraggingRef.current) {
+      commitTimerRef.current = setTimeout(settleRuler, COMMIT_DELAY_MS);
+    }
+  }, [settleRuler, showLiveValue]);
+
+  const handleScrollEndDrag = useCallback(() => {
+    isDraggingRef.current = false;
+    commitLiveValue();
+  }, [commitLiveValue]);
+
+  const handleMomentumScrollBegin = useCallback(() => {
+    isMomentumRef.current = true;
+  }, []);
 
   const handleScrollBeginDrag = useCallback(() => {
     isProgrammaticScrollRef.current = false;
+    isDraggingRef.current = true;
+    isMomentumRef.current = false;
+    clearTimeout(commitTimerRef.current);
     setTypingError('');
+
+    // Com o teclado aberto, quem manda passa a ser a regua.
+    if (isTypingRef.current) {
+      isTypingRef.current = false;
+      skipNextBlurRef.current = true;
+      setDraft(String(liveValueRef.current));
+      inputRef.current?.blur();
+    }
   }, []);
 
-  const handleTypedSubmit = () => {
-    isTypingRef.current = false;
-    const result = parseTypedDuration(draft);
+  // Cada tecla que forma um valor valido ja vale, como no campo do sinal: o
+  // teclado numerico do iPhone nao tem "ok", e tocar em Confirmar com o campo
+  // ainda em foco nao pode perder o que ela digitou.
+  const handleTypedChange = (text) => {
+    const digits = text.replace(/\D/g, '').slice(0, 3);
 
-    if (result.error) {
-      setTypingError(result.error);
-      setDraft(String(liveValueRef.current));
+    // Tecla que passa de 12 h nao entra: o campo fica no ultimo valor aceito e
+    // avisa na hora, em vez de gravar um prefixo (80 de um 800) sem ela ver.
+    if (digits && Number(digits) > MAX_DURATION_MINUTES) {
+      setTypingError(`O máximo é ${MAX_DURATION_MINUTES / 60} h.`);
       return;
     }
 
-    setTypingError('');
-    onChangeRef.current(result.minutes);
+    const result = parseTypedDuration(digits);
+    setDraft(digits);
+
+    if (!result.error) {
+      setTypingError('');
+      onChangeRef.current(result.minutes);
+    }
+  };
+
+  // Ao sair do campo, ele volta a mostrar o valor que esta valendo, e avisa se o
+  // ultimo numero digitado nao era aceito.
+  const handleTypedBlur = () => {
+    isTypingRef.current = false;
+
+    if (skipNextBlurRef.current) {
+      skipNextBlurRef.current = false;
+      return;
+    }
+
+    const result = parseTypedDuration(draft);
+    setTypingError(result.error || '');
+    setDraft(String(liveValueRef.current));
   };
 
   const stepBy = (delta) => {
@@ -210,8 +275,9 @@ const DurationEditor = ({
             onContentSizeChange={() => scrollToValue(liveValueRef.current)}
             onScrollBeginDrag={handleScrollBeginDrag}
             onScroll={handleScroll}
-            onScrollEndDrag={commitLiveValue}
-            onMomentumScrollEnd={commitLiveValue}
+            onScrollEndDrag={handleScrollEndDrag}
+            onMomentumScrollBegin={handleMomentumScrollBegin}
+            onMomentumScrollEnd={settleRuler}
             scrollEventThrottle={16}
             keyboardShouldPersistTaps="handled"
           >
@@ -225,15 +291,16 @@ const DurationEditor = ({
         <View style={styles.typeField}>
           <Text style={styles.typeLabel}>Digitar</Text>
           <TextInput
+            ref={inputRef}
             style={styles.typeInput}
             value={draft}
             onFocus={() => {
               isTypingRef.current = true;
+              skipNextBlurRef.current = false;
               setTypingError('');
             }}
-            onChangeText={(text) => setDraft(text.replace(/\D/g, '').slice(0, 3))}
-            onBlur={handleTypedSubmit}
-            onSubmitEditing={handleTypedSubmit}
+            onChangeText={handleTypedChange}
+            onBlur={handleTypedBlur}
             keyboardType="number-pad"
             returnKeyType="done"
             maxLength={3}
