@@ -2316,6 +2316,7 @@ const AgendaScreen = () => {
                   startAt={form.startAt}
                   formatTime={formatTime}
                   onChange={handleDurationChange}
+                  showRuler={accountSettings.durationRulerEnabled}
                 />
               )}
               {showCatalogPriceUpdate && (

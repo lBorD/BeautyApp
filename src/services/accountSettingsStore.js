@@ -7,6 +7,9 @@ const ACCOUNT_SETTINGS_KEY = 'accountSettings';
 export const DEFAULT_ACCOUNT_SETTINGS = Object.freeze({
   discountEnabled: false,
   flexibleDurationEnabled: false,
+  // Como ajustar a duracao: true = digitar + regua, false = so digitar. Mesmo
+  // padrao da API (lBorD/api#56).
+  durationRulerEnabled: true,
 });
 
 const SETTING_KEYS = Object.keys(DEFAULT_ACCOUNT_SETTINGS);
