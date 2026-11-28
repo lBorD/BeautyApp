@@ -1,7 +1,15 @@
 import {
   buildServiceSnapshotMap,
+  calculateDiscountAmount,
+  calculateDiscountedTotal,
+  formatDiscountLabel,
+  getAppointmentTotal,
+  getDiscountError,
+  getInitialDiscount,
   hasCatalogPriceUpdate,
+  parsePercentInput,
   resolveAppointmentServices,
+  sanitizePercentInput,
 } from '../appointmentPricing';
 
 // Cenario de referencia: a cliente foi agendada em outubro, com o servico a
@@ -198,5 +206,74 @@ describe('hasCatalogPriceUpdate', () => {
       snapshotById,
       catalogServices: [catalogService, otherCatalogService],
     })).toBe(true);
+  });
+});
+
+// Mesmos exemplos dos criterios de aceite da API (lBorD/api#50).
+describe('desconto do atendimento', () => {
+  const nbsp = (value) => value.replace(/ /g, ' ');
+
+  it('10% sobre R$ 120 abate R$ 12 e fecha em R$ 108', () => {
+    const discount = { type: 'percent', value: 10 };
+    expect(calculateDiscountAmount(120, discount)).toBe(12);
+    expect(calculateDiscountedTotal(120, discount)).toBe(108);
+  });
+
+  it('R$ 20 sobre R$ 120 fecha em R$ 100', () => {
+    expect(calculateDiscountedTotal(120, { type: 'amount', value: 20 })).toBe(100);
+  });
+
+  it('arredonda o percentual para o centavo, como o servidor', () => {
+    const discount = { type: 'percent', value: 15 };
+    expect(calculateDiscountAmount(99.99, discount)).toBe(15);
+    expect(calculateDiscountedTotal(99.99, discount)).toBe(84.99);
+  });
+
+  it('sem desconto o total e a soma dos servicos', () => {
+    expect(calculateDiscountAmount(120, null)).toBe(0);
+    expect(calculateDiscountedTotal(120, null)).toBe(120);
+  });
+
+  it('desconto em % acompanha o preco de hoje e o em R$ fica', () => {
+    expect(calculateDiscountedTotal(260, { type: 'percent', value: 10 })).toBe(234);
+    expect(calculateDiscountedTotal(260, { type: 'amount', value: 20 })).toBe(240);
+  });
+
+  it('nunca deixa o total negativo na tela', () => {
+    expect(calculateDiscountedTotal(120, { type: 'amount', value: 150 })).toBe(0);
+  });
+
+  it('avisa os mesmos limites que a API recusa', () => {
+    expect(getDiscountError(120, null)).toBe('');
+    expect(getDiscountError(120, { type: 'percent', value: 100 })).toBe('');
+    expect(getDiscountError(120, { type: 'percent', value: 101 })).not.toBe('');
+    expect(getDiscountError(120, { type: 'amount', value: 120 })).toBe('');
+    expect(nbsp(getDiscountError(120, { type: 'amount', value: 130 }))).toContain('R$ 120,00');
+    expect(getDiscountError(120, { type: 'amount', value: 0 })).not.toBe('');
+  });
+
+  it('le o desconto da API no formato do formulario', () => {
+    expect(getInitialDiscount({ discount: { type: 'percent', value: 10, amount: 12 } }))
+      .toEqual({ type: 'percent', value: 10 });
+    expect(getInitialDiscount({ discount: null })).toBeNull();
+    expect(getInitialDiscount({})).toBeNull();
+  });
+
+  it('o total do atendimento vem da API e cai no valor cheio quando nao ha', () => {
+    expect(getAppointmentTotal({ price: 120, total: 108 })).toBe(108);
+    expect(getAppointmentTotal({ price: 120 })).toBe(120);
+  });
+
+  it('mostra o desconto como % ou R$', () => {
+    expect(formatDiscountLabel({ type: 'percent', value: 12.5 })).toBe('12,5%');
+    expect(nbsp(formatDiscountLabel({ type: 'amount', value: 20 }))).toBe('R$ 20,00');
+  });
+
+  it('campo de % aceita virgula e ate duas casas', () => {
+    expect(sanitizePercentInput('12.555')).toBe('12,55');
+    expect(sanitizePercentInput('abc10')).toBe('10');
+    expect(sanitizePercentInput('1000')).toBe('100');
+    expect(parsePercentInput('12,5')).toBe(12.5);
+    expect(parsePercentInput('')).toBe(0);
   });
 });
