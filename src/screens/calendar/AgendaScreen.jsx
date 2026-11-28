@@ -39,13 +39,14 @@ import {
   resolveAppointmentServices,
 } from './appointmentPricing';
 import {
-  DURATION_STEPS,
   calculateEndAt,
-  formatDurationStep,
   getEffectiveDuration,
   getInitialCustomDuration,
-  stepDuration,
+  normalizeCustomDuration,
 } from './appointmentDuration';
+import DurationEditor from './DurationEditor';
+import { canAdjustDuration } from './optionalFeatures';
+import useAccountSettings from '../../hooks/useAccountSettings';
 import {
   AGENDA_MAX_LOOKAHEAD_DAYS,
   AGENDA_WINDOW_DAYS,
@@ -390,6 +391,16 @@ const AgendaScreen = () => {
   // usa esta duracao, senao o app divergiria do servidor.
   const effectiveDuration = getEffectiveDuration(selectedServicesTotal.estimatedTime, form.durationMinutes);
   const hasCustomDuration = form.durationMinutes !== null;
+
+  // O agendamento como esta salvo, para saber se ele ja tinha ajuste antes desta edicao.
+  const editingAppointment = useMemo(
+    () => (isEditing
+      ? appointments.find((item) => String(item.id) === String(editingAppointmentId)) || null
+      : null),
+    [appointments, editingAppointmentId, isEditing],
+  );
+  const accountSettings = useAccountSettings();
+  const isDurationAdjustable = canAdjustDuration(accountSettings, editingAppointment);
 
   const catalogTotal = useMemo(
     () => calculateServicesTotal(resolveAppointmentServices({
@@ -1111,20 +1122,15 @@ const AgendaScreen = () => {
     setDurationEditorOpen((previous) => !previous);
   };
 
-  const handleDurationStep = (step) => {
+  // Vem da barrinha, do campo digitado ou do "voltar ao padrao".
+  const handleDurationChange = (minutes) => {
     setForm((prev) => ({
       ...prev,
-      durationMinutes: stepDuration({
+      durationMinutes: normalizeCustomDuration({
         defaultMinutes: selectedServicesTotal.estimatedTime,
-        customMinutes: prev.durationMinutes,
-        step,
+        minutes,
       }),
     }));
-  };
-
-  const resetDuration = () => {
-    animateNextLayout();
-    setForm((prev) => ({ ...prev, durationMinutes: null }));
   };
 
   const hasLocalAppointmentConflict = () => {
@@ -2230,53 +2236,34 @@ const AgendaScreen = () => {
               {selectedServices.length > 0 && (
                 <View style={styles.selectionSummaryRow}>
                   <Text style={styles.selectionSummary}>{selectedServices.length} serviço(s) - </Text>
-                  <TouchableOpacity
-                    style={styles.durationToggle}
-                    onPress={toggleDurationEditor}
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: durationEditorOpen }}
-                    accessibilityLabel={`Duração de ${effectiveDuration} minutos${hasCustomDuration ? ', ajustada' : ''}. Toque para ajustar`}
-                  >
-                    <Text style={[styles.selectionSummary, styles.durationToggleText]}>
+                  {isDurationAdjustable ? (
+                    <TouchableOpacity
+                      style={styles.durationToggle}
+                      onPress={toggleDurationEditor}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: durationEditorOpen }}
+                      accessibilityLabel={`Duração de ${effectiveDuration} minutos${hasCustomDuration ? ', ajustada' : ''}. Toque para ajustar`}
+                    >
+                      <Text style={[styles.selectionSummary, styles.durationToggleText]}>
+                        {effectiveDuration} min{hasCustomDuration ? ' · ajustado' : ''}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <Text style={styles.selectionSummary}>
                       {effectiveDuration} min{hasCustomDuration ? ' · ajustado' : ''}
                     </Text>
-                  </TouchableOpacity>
+                  )}
                   <Text style={styles.selectionSummary}> - {formatCurrency(selectedServicesTotal.price)}</Text>
                 </View>
               )}
-              {selectedServices.length > 0 && durationEditorOpen && (
-                <View style={styles.durationEditor}>
-                  <View style={styles.durationSteps}>
-                    {DURATION_STEPS.map((step) => (
-                      <TouchableOpacity
-                        key={step}
-                        style={styles.depositOption}
-                        onPress={() => handleDurationStep(step)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${step > 0 ? 'Aumentar' : 'Diminuir'} ${Math.abs(step)} minutos`}
-                      >
-                        <Text style={styles.depositOptionText}>{formatDurationStep(step)}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                  <View style={styles.priceUpdateRow}>
-                    <Text style={styles.priceUpdateText}>
-                      {formatTime(form.startAt)} → {formatTime(calculateEndAt(form.startAt, effectiveDuration))}
-                    </Text>
-                    {hasCustomDuration && (
-                      <TouchableOpacity
-                        style={styles.priceUpdateAction}
-                        onPress={resetDuration}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Voltar à duração padrão de ${selectedServicesTotal.estimatedTime} minutos`}
-                      >
-                        <Text style={styles.priceUpdateActionText}>
-                          voltar ao padrão ({selectedServicesTotal.estimatedTime} min)
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
-                </View>
+              {selectedServices.length > 0 && isDurationAdjustable && durationEditorOpen && (
+                <DurationEditor
+                  value={effectiveDuration}
+                  defaultMinutes={selectedServicesTotal.estimatedTime}
+                  startAt={form.startAt}
+                  formatTime={formatTime}
+                  onChange={handleDurationChange}
+                />
               )}
               {showCatalogPriceUpdate && (
                 <View style={styles.priceUpdateRow}>
@@ -3057,14 +3044,6 @@ const styles = StyleSheet.create({
   },
   durationToggleText: {
     textDecorationLine: 'underline',
-  },
-  durationEditor: {
-    marginTop: 8,
-  },
-  durationSteps: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
   },
   priceUpdateRow: {
     marginTop: 4,
