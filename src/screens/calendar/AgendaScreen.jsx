@@ -35,9 +35,16 @@ import {
 } from '../../utils/currency';
 import {
   buildServiceSnapshotMap,
+  calculateDiscountAmount,
+  calculateDiscountedTotal,
+  formatDiscountLabel,
+  getAppointmentTotal,
+  getDiscountError,
+  getInitialDiscount,
   hasCatalogPriceUpdate,
   resolveAppointmentServices,
 } from './appointmentPricing';
+import DiscountEditor from './DiscountEditor';
 import {
   calculateEndAt,
   getEffectiveDuration,
@@ -45,7 +52,7 @@ import {
   normalizeCustomDuration,
 } from './appointmentDuration';
 import DurationEditor from './DurationEditor';
-import { canAdjustDuration } from './optionalFeatures';
+import { canAdjustDuration, canApplyDiscount } from './optionalFeatures';
 import useAccountSettings from '../../hooks/useAccountSettings';
 import {
   AGENDA_MAX_LOOKAHEAD_DAYS,
@@ -270,6 +277,7 @@ const AgendaScreen = () => {
   // Só vira true quando a usuaria pede o preco de hoje de proposito.
   const [refreshPrices, setRefreshPrices] = useState(false);
   const [durationEditorOpen, setDurationEditorOpen] = useState(false);
+  const [discountEditorOpen, setDiscountEditorOpen] = useState(false);
   const [showStartPicker, setShowStartPicker] = useState(false);
   const [startPickerMode, setStartPickerMode] = useState('date');
   const [conflictConfirmationVisible, setConflictConfirmationVisible] = useState(false);
@@ -280,6 +288,8 @@ const AgendaScreen = () => {
     startAt: new Date(),
     // null = soma dos servicos; numero = ajuste so deste atendimento.
     durationMinutes: null,
+    // null = sem desconto; { type: 'amount' | 'percent', value }.
+    discount: null,
     depositPercent: DEFAULT_DEPOSIT_PERCENT,
     depositAmount: 0,
     depositMode: 'percent',
@@ -401,6 +411,13 @@ const AgendaScreen = () => {
   );
   const accountSettings = useAccountSettings();
   const isDurationAdjustable = canAdjustDuration(accountSettings, editingAppointment);
+  const isDiscountAvailable = canApplyDiscount(accountSettings, editingAppointment);
+
+  // O desconto sai da soma dos servicos (snapshot ou preco de hoje), entao o %
+  // acompanha um reajuste e o R$ fica. Sinal e "falta pagar" valem sobre o total.
+  const discountAmount = calculateDiscountAmount(selectedServicesTotal.price, form.discount);
+  const discountedTotal = calculateDiscountedTotal(selectedServicesTotal.price, form.discount);
+  const discountError = getDiscountError(selectedServicesTotal.price, form.discount);
 
   const catalogTotal = useMemo(
     () => calculateServicesTotal(resolveAppointmentServices({
@@ -429,8 +446,8 @@ const AgendaScreen = () => {
   );
 
   const selectedRemainingAmount = useMemo(
-    () => calculateRemainingAmount(selectedServicesTotal.price, selectedDepositAmount),
-    [selectedDepositAmount, selectedServicesTotal.price],
+    () => calculateRemainingAmount(discountedTotal, selectedDepositAmount),
+    [discountedTotal, selectedDepositAmount],
   );
 
   const applyClientOptions = (nextClients) => {
@@ -904,14 +921,14 @@ const AgendaScreen = () => {
     }
 
     const percent = form.depositPercent ?? DEFAULT_DEPOSIT_PERCENT;
-    const nextDepositAmount = calculateDepositAmount(selectedServicesTotal.price, percent);
+    const nextDepositAmount = calculateDepositAmount(discountedTotal, percent);
 
     setForm((prev) => (
       isSameCurrencyAmount(prev.depositAmount, nextDepositAmount)
         ? prev
         : { ...prev, depositAmount: nextDepositAmount }
     ));
-  }, [form.depositMode, form.depositPercent, modalVisible, selectedServicesTotal.price]);
+  }, [discountedTotal, form.depositMode, form.depositPercent, modalVisible]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -954,11 +971,13 @@ const AgendaScreen = () => {
     setEditingServiceSnapshots([]);
     setRefreshPrices(false);
     setDurationEditorOpen(false);
+    setDiscountEditorOpen(false);
     setForm({
       clientId: null,
       serviceIds: [],
       startAt: defaultStartAt,
       durationMinutes: null,
+      discount: null,
       depositPercent: DEFAULT_DEPOSIT_PERCENT,
       depositAmount: 0,
       depositMode: 'percent',
@@ -977,13 +996,15 @@ const AgendaScreen = () => {
     setEditingServiceSnapshots(getAppointmentServices(appointment));
     setRefreshPrices(false);
     setDurationEditorOpen(false);
+    setDiscountEditorOpen(false);
     setClientSearch('');
     setServiceSearch('');
     const appointmentServiceIds = getAppointmentServiceIds(appointment);
     const appointmentDepositAmount = roundCurrency(Number(appointment.depositAmount || 0));
+    // O sinal em % foi calculado sobre o total com desconto, nao sobre a soma.
     const appointmentDepositPercent = inferDepositPercent(
       appointmentDepositAmount,
-      appointment.price,
+      getAppointmentTotal(appointment),
       DEPOSIT_PERCENT_OPTIONS,
     );
     const appointmentClient = {
@@ -1000,6 +1021,7 @@ const AgendaScreen = () => {
       serviceIds: appointmentServiceIds,
       startAt: new Date(appointment.startAt),
       durationMinutes: getInitialCustomDuration(appointment),
+      discount: getInitialDiscount(appointment),
       depositPercent: appointmentDepositPercent,
       depositAmount: appointmentDepositAmount,
       depositMode: appointmentDepositPercent === null ? 'manual' : 'percent',
@@ -1022,6 +1044,7 @@ const AgendaScreen = () => {
     setEditingServiceSnapshots([]);
     setRefreshPrices(false);
     setDurationEditorOpen(false);
+    setDiscountEditorOpen(false);
   }, []);
 
   const openStartPicker = (mode) => {
@@ -1095,7 +1118,7 @@ const AgendaScreen = () => {
     setForm((prev) => ({
       ...prev,
       depositPercent: percent,
-      depositAmount: calculateDepositAmount(selectedServicesTotal.price, percent),
+      depositAmount: calculateDepositAmount(discountedTotal, percent),
       depositMode: 'percent',
     }));
     setDepositSyncToken((token) => token + 1);
@@ -1120,6 +1143,21 @@ const AgendaScreen = () => {
   const toggleDurationEditor = () => {
     animateNextLayout();
     setDurationEditorOpen((previous) => !previous);
+  };
+
+  const openDiscountEditor = () => {
+    animateNextLayout();
+    setDiscountEditorOpen(true);
+  };
+
+  const handleDiscountChange = (discount) => {
+    setForm((prev) => ({ ...prev, discount }));
+  };
+
+  const removeDiscount = () => {
+    animateNextLayout();
+    setDiscountEditorOpen(false);
+    setForm((prev) => ({ ...prev, discount: null }));
   };
 
   // Vem da barrinha, do campo digitado ou do "voltar ao padrao".
@@ -1178,7 +1216,12 @@ const AgendaScreen = () => {
       return;
     }
 
-    if (finalDepositAmount > roundCurrency(selectedServicesTotal.price)) {
+    if (discountError) {
+      Alert.alert('Desconto inválido', discountError);
+      return;
+    }
+
+    if (finalDepositAmount > roundCurrency(discountedTotal)) {
       Alert.alert('Sinal inválido', 'O valor do sinal não pode ser maior que o valor total do agendamento.');
       return;
     }
@@ -1201,6 +1244,10 @@ const AgendaScreen = () => {
       // Na edicao vai sempre, porque `null` e o que devolve um atendimento
       // ajustado ao padrao; ausente, a API preservaria o ajuste.
       ...(hasCustomDuration || isEditing ? { durationMinutes: form.durationMinutes } : {}),
+      // Mesma regra: na edicao vai sempre, e `null` e o que remove o desconto.
+      ...(form.discount || isEditing
+        ? { discount: form.discount ? { type: form.discount.type, value: form.discount.value } : null }
+        : {}),
     };
 
     setConflictConfirmationVisible(false);
@@ -1680,7 +1727,7 @@ const AgendaScreen = () => {
 
     const isConfirmingDelete = String(deleteConfirmationId) === String(appointment.id);
     const isConfirmingArchive = String(archiveConfirmationId) === String(appointment.id);
-    const total = roundCurrency(Number(appointment.price || 0));
+    const total = getAppointmentTotal(appointment);
     const deposit = roundCurrency(Number(appointment.depositAmount || 0));
     const remaining = calculateRemainingAmount(total, deposit);
     const authorLines = getAppointmentAuthorLines(appointment);
@@ -1744,6 +1791,12 @@ const AgendaScreen = () => {
               <Text style={styles.detailsMoneyValue}>{formatCurrency(remaining)}</Text>
             </View>
           </View>
+          {Boolean(appointment.discount) && (
+            <Text style={styles.detailsDiscountText}>
+              Com desconto de {formatDiscountLabel(appointment.discount)}
+              {' '}(−{formatCurrency(appointment.discount.amount)}) sobre {formatCurrency(appointment.subtotal ?? appointment.price)}
+            </Text>
+          )}
 
           {Boolean(appointment.notes) && (
             <View style={styles.detailsNotes}>
@@ -2286,6 +2339,34 @@ const AgendaScreen = () => {
                   </TouchableOpacity>
                 </View>
               )}
+              {selectedServices.length > 0 && isDiscountAvailable && (
+                discountEditorOpen ? (
+                  <DiscountEditor
+                    discount={form.discount}
+                    subtotal={selectedServicesTotal.price}
+                    onChange={handleDiscountChange}
+                    onRemove={removeDiscount}
+                  />
+                ) : (
+                  <TouchableOpacity
+                    style={styles.discountToggle}
+                    onPress={openDiscountEditor}
+                    accessibilityRole="button"
+                    accessibilityLabel={form.discount
+                      ? `Desconto de ${formatDiscountLabel(form.discount)}. Toque para alterar`
+                      : 'Adicionar desconto'}
+                  >
+                    <Text style={styles.discountToggleText}>
+                      {form.discount
+                        ? `Desconto ${formatDiscountLabel(form.discount)} (−${formatCurrency(discountAmount)}) · total ${formatCurrency(discountedTotal)}`
+                        : '+ desconto'}
+                    </Text>
+                  </TouchableOpacity>
+                )
+              )}
+              {selectedServices.length > 0 && !discountEditorOpen && Boolean(discountError) && (
+                <Text style={styles.discountErrorText}>{discountError}</Text>
+              )}
 
               <Text style={styles.fieldLabel}>Sinal</Text>
               <View style={styles.depositCompact}>
@@ -2326,7 +2407,7 @@ const AgendaScreen = () => {
                 <View style={styles.depositSummaryGrid}>
                   <View style={styles.depositSummaryItem}>
                     <Text style={styles.depositSummaryLabel}>Valor total</Text>
-                    <Text style={styles.depositSummaryValue}>{formatCurrency(selectedServicesTotal.price)}</Text>
+                    <Text style={styles.depositSummaryValue}>{formatCurrency(discountedTotal)}</Text>
                   </View>
                   <View style={styles.depositSummaryItem}>
                     <Text style={styles.depositSummaryLabel}>Valor do sinal</Text>
@@ -2742,6 +2823,11 @@ const styles = StyleSheet.create({
     color: colors.darkGray,
     textTransform: 'none',
   },
+  detailsDiscountText: {
+    marginTop: 8,
+    color: colors.darkGray,
+    fontSize: 12,
+  },
   detailsMoneyRow: {
     marginTop: 14,
     flexDirection: 'row',
@@ -3044,6 +3130,22 @@ const styles = StyleSheet.create({
   },
   durationToggleText: {
     textDecorationLine: 'underline',
+  },
+  discountToggle: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    paddingVertical: 4,
+  },
+  discountToggleText: {
+    color: colors.primary,
+    fontSize: 12,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
+  discountErrorText: {
+    marginTop: 4,
+    color: colors.error,
+    fontSize: 12,
   },
   priceUpdateRow: {
     marginTop: 4,
