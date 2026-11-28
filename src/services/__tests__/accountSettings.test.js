@@ -41,6 +41,7 @@ describe('preferencias da conta', () => {
     expect(store.getAccountSettings()).toEqual({
       discountEnabled: false,
       flexibleDurationEnabled: false,
+      durationRulerEnabled: true,
     });
   });
 
@@ -51,7 +52,15 @@ describe('preferencias da conta', () => {
       discountEnabled: true,
       flexibleDurationEnabled: 'sim',
       legado: true,
-    })).toEqual({ discountEnabled: true, flexibleDurationEnabled: false });
+    })).toEqual({ discountEnabled: true, flexibleDurationEnabled: false, durationRulerEnabled: true });
+  });
+
+  it('a regua nasce ligada e segue o que a dona escolheu', () => {
+    const { store } = loadModules();
+
+    expect(store.getAccountSettings().durationRulerEnabled).toBe(true);
+    expect(store.normalizeAccountSettings({ durationRulerEnabled: false }).durationRulerEnabled).toBe(false);
+    expect(store.normalizeAccountSettings({ durationRulerEnabled: 'nao' }).durationRulerEnabled).toBe(true);
   });
 
   it('abre com a ultima leitura guardada no aparelho', async () => {
@@ -80,6 +89,7 @@ describe('preferencias da conta', () => {
     expect(store.getAccountSettings()).toEqual({
       discountEnabled: false,
       flexibleDurationEnabled: true,
+      durationRulerEnabled: true,
     });
   });
 
@@ -97,6 +107,7 @@ describe('preferencias da conta', () => {
     expect(listener).toHaveBeenLastCalledWith({
       discountEnabled: true,
       flexibleDurationEnabled: false,
+      durationRulerEnabled: true,
     });
   });
 
@@ -160,6 +171,7 @@ describe('preferencias da conta', () => {
     expect(store.getAccountSettings()).toEqual({
       discountEnabled: false,
       flexibleDurationEnabled: false,
+      durationRulerEnabled: true,
     });
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   });

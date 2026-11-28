@@ -68,12 +68,15 @@ const RulerScale = memo(() => (
 // para os lados, de 5 em 5 min) e o campo para quando ela ja sabe o numero.
 // A barrinha e uma regua com ScrollView nativo: rola macia dentro do modal e
 // nao precisa de modulo nativo novo, entao chega por OTA.
+// `showRuler` vem da escolha da dona em Configuracoes: "so digitar" esconde a
+// regua e o campo ja abre com o teclado.
 const DurationEditor = ({
   value,
   defaultMinutes,
   startAt,
   formatTime,
   onChange,
+  showRuler = true,
 }) => {
   const scrollRef = useRef(null);
   const [rulerWidth, setRulerWidth] = useState(0);
@@ -248,44 +251,46 @@ const DurationEditor = ({
         </Text>
       </View>
 
-      <View
-        style={styles.ruler}
-        onLayout={(event) => setRulerWidth(event.nativeEvent.layout.width)}
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel="Duração do atendimento"
-        accessibilityValue={{ text: `${liveValue} minutos` }}
-        accessibilityActions={[
-          { name: 'increment', label: `Aumentar ${DURATION_STEP_MINUTES} minutos` },
-          { name: 'decrement', label: `Diminuir ${DURATION_STEP_MINUTES} minutos` },
-        ]}
-        onAccessibilityAction={(event) => {
-          stepBy(event.nativeEvent.actionName === 'increment' ? DURATION_STEP_MINUTES : -DURATION_STEP_MINUTES);
-        }}
-      >
-        {rulerWidth > 0 && (
-          <ScrollView
-            ref={scrollRef}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            snapToInterval={TICK_SPACING}
-            decelerationRate="fast"
-            contentOffset={initialOffset}
-            contentContainerStyle={{ paddingHorizontal: sidePadding }}
-            onContentSizeChange={() => scrollToValue(liveValueRef.current)}
-            onScrollBeginDrag={handleScrollBeginDrag}
-            onScroll={handleScroll}
-            onScrollEndDrag={handleScrollEndDrag}
-            onMomentumScrollBegin={handleMomentumScrollBegin}
-            onMomentumScrollEnd={settleRuler}
-            scrollEventThrottle={16}
-            keyboardShouldPersistTaps="handled"
-          >
-            <RulerScale />
-          </ScrollView>
-        )}
-        <View pointerEvents="none" style={styles.pointer} />
-      </View>
+      {showRuler && (
+        <View
+          style={styles.ruler}
+          onLayout={(event) => setRulerWidth(event.nativeEvent.layout.width)}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel="Duração do atendimento"
+          accessibilityValue={{ text: `${liveValue} minutos` }}
+          accessibilityActions={[
+            { name: 'increment', label: `Aumentar ${DURATION_STEP_MINUTES} minutos` },
+            { name: 'decrement', label: `Diminuir ${DURATION_STEP_MINUTES} minutos` },
+          ]}
+          onAccessibilityAction={(event) => {
+            stepBy(event.nativeEvent.actionName === 'increment' ? DURATION_STEP_MINUTES : -DURATION_STEP_MINUTES);
+          }}
+        >
+          {rulerWidth > 0 && (
+            <ScrollView
+              ref={scrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              snapToInterval={TICK_SPACING}
+              decelerationRate="fast"
+              contentOffset={initialOffset}
+              contentContainerStyle={{ paddingHorizontal: sidePadding }}
+              onContentSizeChange={() => scrollToValue(liveValueRef.current)}
+              onScrollBeginDrag={handleScrollBeginDrag}
+              onScroll={handleScroll}
+              onScrollEndDrag={handleScrollEndDrag}
+              onMomentumScrollBegin={handleMomentumScrollBegin}
+              onMomentumScrollEnd={settleRuler}
+              scrollEventThrottle={16}
+              keyboardShouldPersistTaps="handled"
+            >
+              <RulerScale />
+            </ScrollView>
+          )}
+          <View pointerEvents="none" style={styles.pointer} />
+        </View>
+      )}
 
       <View style={styles.typeRow}>
         <View style={styles.typeField}>
@@ -294,6 +299,7 @@ const DurationEditor = ({
             ref={inputRef}
             style={styles.typeInput}
             value={draft}
+            autoFocus={!showRuler}
             onFocus={() => {
               isTypingRef.current = true;
               skipNextBlurRef.current = false;

@@ -5,6 +5,7 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -24,6 +25,12 @@ const OPTIONAL_FEATURES = [
     title: 'Duração flexível',
     description: 'Ajustar o tempo de um atendimento sem mudar o serviço.',
   },
+];
+
+// Com a duracao flexivel ligada, a dona escolhe como ajustar o tempo.
+const DURATION_INPUT_OPTIONS = [
+  { rulerEnabled: false, label: 'Só digitar' },
+  { rulerEnabled: true, label: 'Digitar + régua' },
 ];
 
 // Secao so da dona. Cada recurso desligado some do agendamento, para quem nao
@@ -87,22 +94,55 @@ const OptionalFeaturesSection = () => {
       </Text>
 
       {OPTIONAL_FEATURES.map((feature) => (
-        <View key={feature.key} style={styles.featureRow}>
-          <View style={styles.featureText}>
-            <Text style={styles.featureTitle}>{feature.title}</Text>
-            <Text style={styles.featureDescription}>{feature.description}</Text>
+        <React.Fragment key={feature.key}>
+          <View style={styles.featureRow}>
+            <View style={styles.featureText}>
+              <Text style={styles.featureTitle}>{feature.title}</Text>
+              <Text style={styles.featureDescription}>{feature.description}</Text>
+            </View>
+            <Switch
+              value={settings[feature.key]}
+              onValueChange={(value) => handleToggle(feature.key, value)}
+              disabled={savingKey !== null}
+              trackColor={{ false: colors.lightGray, true: colors.primary }}
+              thumbColor={colors.white}
+              ios_backgroundColor={colors.lightGray}
+              accessibilityLabel={feature.title}
+              accessibilityHint={feature.description}
+            />
           </View>
-          <Switch
-            value={settings[feature.key]}
-            onValueChange={(value) => handleToggle(feature.key, value)}
-            disabled={savingKey !== null}
-            trackColor={{ false: colors.lightGray, true: colors.primary }}
-            thumbColor={colors.white}
-            ios_backgroundColor={colors.lightGray}
-            accessibilityLabel={feature.title}
-            accessibilityHint={feature.description}
-          />
-        </View>
+
+          {feature.key === 'flexibleDurationEnabled' && settings.flexibleDurationEnabled && (
+            <View style={styles.choiceBlock}>
+              <Text style={styles.choiceLabel}>Como ajustar o tempo</Text>
+              <View style={styles.choiceToggle} accessibilityRole="radiogroup">
+                {DURATION_INPUT_OPTIONS.map((option) => {
+                  const isActive = settings.durationRulerEnabled === option.rulerEnabled;
+
+                  return (
+                    <TouchableOpacity
+                      key={option.label}
+                      style={[styles.choiceOption, isActive && styles.choiceOptionActive]}
+                      onPress={() => {
+                        if (!isActive) {
+                          handleToggle('durationRulerEnabled', option.rulerEnabled);
+                        }
+                      }}
+                      disabled={savingKey !== null}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: isActive, disabled: savingKey !== null }}
+                      accessibilityLabel={option.label}
+                    >
+                      <Text style={[styles.choiceOptionText, isActive && styles.choiceOptionTextActive]}>
+                        {option.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+        </React.Fragment>
       ))}
     </View>
   );
@@ -162,6 +202,38 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: colors.darkGray,
+  },
+  choiceBlock: {
+    marginTop: 10,
+  },
+  choiceLabel: {
+    marginBottom: 6,
+    fontSize: 13,
+    color: colors.darkGray,
+  },
+  choiceToggle: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  choiceOption: {
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    backgroundColor: colors.white,
+  },
+  choiceOptionActive: {
+    backgroundColor: colors.primary,
+  },
+  choiceOptionText: {
+    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  choiceOptionTextActive: {
+    color: colors.white,
   },
 });
 
