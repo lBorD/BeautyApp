@@ -51,13 +51,11 @@ describe('aviso de falha no login', () => {
   it.each([
     ['sem conexao', new Error('Network Error')],
     ['erro do servidor', apiError(500, { message: 'Erro no servidor.' })],
-    ['resposta sem corpo', apiError(400, undefined)],
+    ['400 sem corpo', apiError(400, undefined)],
+    ['400 com pagina de erro de proxy', apiError(400, '<html>Bad Request</html>')],
+    ['429 sem corpo', apiError(429, null)],
     ['nada', undefined],
   ])('%s mostra o aviso generico', (_case, error) => {
-    const expected = _case === 'resposta sem corpo'
-      ? { title: 'Login falhou', message: 'E-mail ou senha incorretos.' }
-      : GENERIC;
-
-    expect(getLoginErrorAlert(error)).toEqual(expected);
+    expect(getLoginErrorAlert(error)).toEqual(GENERIC);
   });
 });

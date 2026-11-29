@@ -180,7 +180,7 @@ const TeamSection = () => {
           <View style={styles.inlineForm}>
             <TextInput
               style={styles.input}
-              placeholder="Nova senha"
+              placeholder={`Nova senha (mín. ${MIN_PASSWORD_LENGTH})`}
               placeholderTextColor={colors.placeholder}
               value={newPassword}
               onChangeText={setNewPassword}
@@ -255,7 +255,7 @@ const TeamSection = () => {
           />
           <TextInput
             style={styles.input}
-            placeholder="Senha inicial"
+            placeholder={`Senha inicial (mín. ${MIN_PASSWORD_LENGTH})`}
             placeholderTextColor={colors.placeholder}
             value={form.password}
             onChangeText={(password) => setForm((current) => ({ ...current, password }))}

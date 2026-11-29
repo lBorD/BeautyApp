@@ -28,8 +28,15 @@ export const getLoginErrorAlert = (error) => {
     return GENERIC_ALERT;
   }
 
-  const apiMessage = error.response.data?.message;
-  const message = (typeof apiMessage === 'string' && apiMessage.trim()) || FALLBACK_MESSAGES[status];
+  // So confia no status quando o corpo veio da API (JSON). Uma pagina de erro de
+  // proxy com 400 nao pode virar "e-mail ou senha incorretos".
+  const { data } = error.response;
+  if (!data || typeof data !== 'object') {
+    return GENERIC_ALERT;
+  }
+
+  const apiMessage = typeof data.message === 'string' ? data.message.trim() : '';
+  const message = apiMessage || FALLBACK_MESSAGES[status];
 
   return message ? { title, message } : GENERIC_ALERT;
 };
