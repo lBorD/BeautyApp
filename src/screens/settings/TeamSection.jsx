@@ -16,7 +16,9 @@ import {
   updateTeamMember,
 } from '../../services/private/teamAPI';
 
-const MIN_PASSWORD_LENGTH = 6;
+// Mesmo minimo da API (api#63). Senha comum demais, a API recusa e a mensagem
+// dela aparece pelo getApiError.
+const MIN_PASSWORD_LENGTH = 8;
 const emptyForm = { name: '', email: '', password: '' };
 
 const getApiError = (error, fallback) => error.response?.data?.error || fallback;
