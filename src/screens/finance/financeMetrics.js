@@ -99,6 +99,13 @@ export const calculateVariation = (current, previous) => {
   return { kind: percent > 0 ? 'up' : 'down', percent };
 };
 
+// Media (ticket) so existe com atendimento: mes sem nenhum nao e "queda de 100%".
+export const calculateAverageVariation = (current, currentCount, previous, previousCount) => (
+  Number(currentCount || 0) > 0 && Number(previousCount || 0) > 0
+    ? calculateVariation(current, previous)
+    : { kind: 'none' }
+);
+
 export const formatVariation = (variation) => {
   switch (variation?.kind) {
     case 'up':

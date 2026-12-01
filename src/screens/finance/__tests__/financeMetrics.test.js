@@ -1,5 +1,6 @@
 import {
   buildYearComparison,
+  calculateAverageVariation,
   calculateVariation,
   formatVariation,
   getBarHeight,
@@ -87,6 +88,12 @@ describe('financeMetrics', () => {
     const variation = calculateVariation(current, previous);
     expect(variation).toEqual(expected);
     expect(formatVariation(variation)).toBe(label);
+  });
+
+  it('ticket medio sem atendimento num dos lados nao vira queda de 100%', () => {
+    expect(calculateAverageVariation(0, 0, 180, 4)).toEqual({ kind: 'none' });
+    expect(calculateAverageVariation(180, 4, 0, 0)).toEqual({ kind: 'none' });
+    expect(calculateAverageVariation(90, 2, 100, 3)).toEqual({ kind: 'down', percent: -10 });
   });
 
   it('acumulado vai ate o mes de hoje no ano atual e o ano inteiro nos outros', () => {

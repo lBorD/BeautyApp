@@ -23,6 +23,7 @@ import {
   MONTH_LONG_LABELS,
   MONTH_SHORT_LABELS,
   buildYearComparison,
+  calculateAverageVariation,
   calculateVariation,
   formatVariation,
   getDefaultMonthIndex,
@@ -197,9 +198,11 @@ const buildInsight = ({ title, subtitle, totals, appointments, emptyText }) => {
 
 const capitalize = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
 
+// Verde e vermelho mais escuros que os da paleta: texto de 11pt precisa de
+// contraste de 4,5:1 sobre branco.
 const variationColors = {
-  up: colors.success,
-  down: colors.error,
+  up: 'rgba(46, 125, 50, 1)',
+  down: 'rgba(198, 40, 40, 1)',
 };
 
 const VariationBadge = ({ variation }) => {
@@ -216,29 +219,37 @@ const VariationBadge = ({ variation }) => {
   );
 };
 
-// Um numero do mes escolhido, com o mesmo mes do ano anterior embaixo.
-const ComparisonCell = ({ label, current, previous, previousYear, format }) => (
+// Ticket medio sem atendimento nao existe: mostra "—" em vez de R$ 0,00.
+const formatAverage = (value, count) => (Number(count || 0) > 0 ? formatCurrency(value) : '—');
+
+// Um numero do mes escolhido, com o mesmo mes do ano anterior embaixo. O
+// rodape quebra linha em tela estreita em vez de cortar o valor anterior.
+const ComparisonCell = ({ label, value, previousText, variation }) => (
   <View style={styles.comparisonCell}>
     <Text style={styles.comparisonLabel}>{label}</Text>
-    <Text style={styles.comparisonValue}>{format(current)}</Text>
+    <Text style={styles.comparisonValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+      {value}
+    </Text>
     <View style={styles.comparisonFooter}>
-      <VariationBadge variation={calculateVariation(current, previous)} />
-      <Text style={styles.comparisonPrevious} numberOfLines={1}>
-        {previousYear}: {format(previous)}
-      </Text>
+      <VariationBadge variation={variation} />
+      <Text style={styles.comparisonPrevious}>{previousText}</Text>
     </View>
   </View>
 );
 
 // Linha do acumulado: ano escolhido x anterior no mesmo periodo.
-const PeriodRow = ({ label, current, previous, format }) => (
+const PeriodRow = ({ label, value, previousText, variation }) => (
   <View style={styles.periodRow}>
     <Text style={styles.periodLabel}>{label}</Text>
     <View style={styles.periodValues}>
-      <Text style={styles.periodCurrent}>{format(current)}</Text>
-      <Text style={styles.periodPrevious}>antes: {format(previous)}</Text>
+      <Text style={styles.periodCurrent} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+        {value}
+      </Text>
+      <View style={styles.periodFooter}>
+        <Text style={styles.periodPrevious}>{previousText}</Text>
+        <VariationBadge variation={variation} />
+      </View>
     </View>
-    <VariationBadge variation={calculateVariation(current, previous)} />
   </View>
 );
 
@@ -501,10 +512,15 @@ const FinancaScreen = () => {
   const yearToDateLastIndex = getYearToDateLastMonthIndex(year, new Date());
   const yearToDateCurrent = sumPeriod(entries, 'current', yearToDateLastIndex);
   const yearToDatePrevious = sumPeriod(entries, 'previous', yearToDateLastIndex);
-  const yearToDateLabel = yearToDateLastIndex === 11
-    ? 'Ano inteiro'
-    : `De janeiro a ${MONTH_LONG_LABELS[yearToDateLastIndex]}`;
+  const thisYear = new Date().getFullYear();
+  const isCurrentYear = year === thisYear;
+  // No ano atual o acumulado vai ate o mes de hoje, mesmo em dezembro.
+  const yearToDateLabel = isCurrentYear
+    ? `De janeiro a ${MONTH_LONG_LABELS[yearToDateLastIndex]}`
+    : `Ano inteiro${year > thisYear ? ' (previsto)' : ''}`;
+  const yearToDateShortLabel = `jan a ${MONTH_SHORT_LABELS[yearToDateLastIndex]}`;
   const selectedMonthName = MONTH_LONG_LABELS[selectedMonthIndex];
+  const { current: selectedCurrent, previous: selectedPrevious } = selectedEntry;
   const phaseNote = getPhaseNote(selectedEntry.phase);
 
   const {
@@ -655,146 +671,170 @@ const FinancaScreen = () => {
         </View>
       ) : null}
 
-      <View style={styles.section}>
-        <View style={styles.sectionHeaderRow}>
-          <View style={styles.sectionTitleArea}>
-            <Text style={styles.sectionTitle}>{capitalize(selectedMonthName)} de {year}</Text>
-            <Text style={styles.sectionSubtitle}>comparado com {selectedMonthName} de {previousYear}</Text>
+      {hasSummary ? (
+        <>
+          <View style={styles.section}>
+            <View style={styles.sectionHeaderRow}>
+              <View style={styles.sectionTitleArea}>
+                <Text style={styles.sectionTitle}>{capitalize(selectedMonthName)} de {year}</Text>
+                <Text style={styles.sectionSubtitle}>comparado com {selectedMonthName} de {previousYear}</Text>
+              </View>
+              {summaryLoading ? <ActivityIndicator size="small" color={colors.primary} /> : null}
+            </View>
+
+            <View style={styles.comparisonGrid}>
+              <ComparisonCell
+                label="Faturamento"
+                value={formatCurrency(selectedCurrent.revenue)}
+                previousText={`${previousYear}: ${formatCurrency(selectedPrevious.revenue)}`}
+                variation={calculateVariation(selectedCurrent.revenue, selectedPrevious.revenue)}
+              />
+              <ComparisonCell
+                label="Atendimentos"
+                value={formatCount(selectedCurrent.appointments)}
+                previousText={`${previousYear}: ${formatCount(selectedPrevious.appointments)}`}
+                variation={calculateVariation(selectedCurrent.appointments, selectedPrevious.appointments)}
+              />
+              <ComparisonCell
+                label="Ticket médio"
+                value={formatAverage(selectedCurrent.averageTicket, selectedCurrent.appointments)}
+                previousText={`${previousYear}: ${formatAverage(selectedPrevious.averageTicket, selectedPrevious.appointments)}`}
+                variation={calculateAverageVariation(
+                  selectedCurrent.averageTicket,
+                  selectedCurrent.appointments,
+                  selectedPrevious.averageTicket,
+                  selectedPrevious.appointments,
+                )}
+              />
+              <ComparisonCell
+                label="Clientes atendidas"
+                value={formatCount(selectedCurrent.clientsServed)}
+                previousText={`${previousYear}: ${formatCount(selectedPrevious.clientsServed)}`}
+                variation={calculateVariation(selectedCurrent.clientsServed, selectedPrevious.clientsServed)}
+              />
+            </View>
+
+            {selectedCurrent.canceled > 0 ? (
+              <Text style={styles.noteText}>
+                {selectedCurrent.canceled === 1
+                  ? '1 cancelamento no mês (fora do faturamento).'
+                  : `${selectedCurrent.canceled} cancelamentos no mês (fora do faturamento).`}
+              </Text>
+            ) : null}
+            {phaseNote ? <Text style={styles.noteText}>{phaseNote}</Text> : null}
           </View>
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Mês a mês</Text>
+            <View style={styles.metricToggle} accessibilityRole="radiogroup">
+              {CHART_METRICS.map((metric) => {
+                const isActive = metric.key === metricKey;
+
+                return (
+                  <TouchableOpacity
+                    key={metric.key}
+                    style={[styles.metricToggleOption, isActive && styles.metricToggleOptionActive]}
+                    onPress={() => setMetricKey(metric.key)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isActive }}
+                  >
+                    <Text style={[styles.metricToggleText, isActive && styles.metricToggleTextActive]}>
+                      {metric.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <MonthlyBarChart
+              entries={entries}
+              metric={chartMetric}
+              year={year}
+              selectedMonthIndex={selectedMonthIndex}
+              onSelectMonth={setSelectedMonthIndex}
+              formatValue={formatChartValue}
+            />
+
+            <Text style={styles.noteText}>Toque num mês para ver a comparação lá em cima.</Text>
+            {!hasPreviousYearData ? (
+              <Text style={styles.noteText}>Ainda não há atendimentos em {previousYear} para comparar.</Text>
+            ) : null}
+          </View>
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Acumulado do ano</Text>
+            <Text style={styles.sectionSubtitle}>
+              {yearToDateLabel}: {year} x {previousYear}
+            </Text>
+            <View style={styles.periodList}>
+              <PeriodRow
+                label="Faturamento"
+                value={formatCurrency(yearToDateCurrent.revenue)}
+                previousText={`${previousYear}: ${formatCurrency(yearToDatePrevious.revenue)}`}
+                variation={calculateVariation(yearToDateCurrent.revenue, yearToDatePrevious.revenue)}
+              />
+              <View style={styles.divider} />
+              <PeriodRow
+                label="Atendimentos"
+                value={formatCount(yearToDateCurrent.appointments)}
+                previousText={`${previousYear}: ${formatCount(yearToDatePrevious.appointments)}`}
+                variation={calculateVariation(yearToDateCurrent.appointments, yearToDatePrevious.appointments)}
+              />
+              <View style={styles.divider} />
+              <PeriodRow
+                label="Ticket médio"
+                value={formatAverage(yearToDateCurrent.averageTicket, yearToDateCurrent.appointments)}
+                previousText={`${previousYear}: ${formatAverage(yearToDatePrevious.averageTicket, yearToDatePrevious.appointments)}`}
+                variation={calculateAverageVariation(
+                  yearToDateCurrent.averageTicket,
+                  yearToDateCurrent.appointments,
+                  yearToDatePrevious.averageTicket,
+                  yearToDatePrevious.appointments,
+                )}
+              />
+            </View>
+            {isCurrentYear ? (
+              <Text style={styles.noteText}>
+                O mês atual ainda está em andamento: conta o que já está agendado.
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Clientes</Text>
+            <View style={styles.clientsGrid}>
+              <View style={styles.clientsCell}>
+                <Text style={styles.clientsValue}>{formatCount(summary.registeredClients)}</Text>
+                <Text style={styles.clientsLabel}>cadastradas</Text>
+              </View>
+              <View style={styles.clientsCell}>
+                <Text style={styles.clientsValue}>{formatCount(selectedCurrent.newClients)}</Text>
+                <Text style={styles.clientsLabel}>novas em {MONTH_SHORT_LABELS[selectedMonthIndex]}</Text>
+              </View>
+              <View style={styles.clientsCell}>
+                <Text style={styles.clientsValue}>{formatCount(selectedCurrent.clientsServed)}</Text>
+                <Text style={styles.clientsLabel}>atendidas em {MONTH_SHORT_LABELS[selectedMonthIndex]}</Text>
+              </View>
+            </View>
+            <PeriodRow
+              label={`Novas no ano (${yearToDateShortLabel})`}
+              value={formatCount(yearToDateCurrent.newClients)}
+              previousText={`${previousYear}: ${formatCount(yearToDatePrevious.newClients)}`}
+              variation={calculateVariation(yearToDateCurrent.newClients, yearToDatePrevious.newClients)}
+            />
+            <Text style={styles.noteText}>Nova = primeiro atendimento com você naquele mês.</Text>
+          </View>
+        </>
+      ) : (
+        <View style={[styles.section, styles.placeholderSection]}>
           {summaryLoading ? <ActivityIndicator size="small" color={colors.primary} /> : null}
-        </View>
-
-        <View style={styles.comparisonGrid}>
-          <ComparisonCell
-            label="Faturamento"
-            current={selectedEntry.current.revenue}
-            previous={selectedEntry.previous.revenue}
-            previousYear={previousYear}
-            format={formatCurrency}
-          />
-          <ComparisonCell
-            label="Atendimentos"
-            current={selectedEntry.current.appointments}
-            previous={selectedEntry.previous.appointments}
-            previousYear={previousYear}
-            format={formatCount}
-          />
-          <ComparisonCell
-            label="Ticket médio"
-            current={selectedEntry.current.averageTicket}
-            previous={selectedEntry.previous.averageTicket}
-            previousYear={previousYear}
-            format={formatCurrency}
-          />
-          <ComparisonCell
-            label="Clientes atendidas"
-            current={selectedEntry.current.clientsServed}
-            previous={selectedEntry.previous.clientsServed}
-            previousYear={previousYear}
-            format={formatCount}
-          />
-        </View>
-
-        {selectedEntry.current.canceled > 0 ? (
-          <Text style={styles.noteText}>
-            {selectedEntry.current.canceled === 1
-              ? '1 cancelamento no mês (fora do faturamento).'
-              : `${selectedEntry.current.canceled} cancelamentos no mês (fora do faturamento).`}
+          <Text style={styles.placeholderText}>
+            {summaryLoading
+              ? `Carregando ${year}...`
+              : 'O comparativo não carregou. Toque em "Tentar" no aviso acima.'}
           </Text>
-        ) : null}
-        {phaseNote ? <Text style={styles.noteText}>{phaseNote}</Text> : null}
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Mês a mês</Text>
-        <View style={styles.metricToggle} accessibilityRole="radiogroup">
-          {CHART_METRICS.map((metric) => {
-            const isActive = metric.key === metricKey;
-
-            return (
-              <TouchableOpacity
-                key={metric.key}
-                style={[styles.metricToggleOption, isActive && styles.metricToggleOptionActive]}
-                onPress={() => setMetricKey(metric.key)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: isActive }}
-              >
-                <Text style={[styles.metricToggleText, isActive && styles.metricToggleTextActive]}>
-                  {metric.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
         </View>
-
-        <MonthlyBarChart
-          entries={entries}
-          metric={chartMetric}
-          year={year}
-          selectedMonthIndex={selectedMonthIndex}
-          onSelectMonth={setSelectedMonthIndex}
-          formatValue={formatChartValue}
-        />
-
-        <Text style={styles.noteText}>Toque num mês para ver a comparação lá em cima.</Text>
-        {hasSummary && !hasPreviousYearData ? (
-          <Text style={styles.noteText}>Ainda não há atendimentos em {previousYear} para comparar.</Text>
-        ) : null}
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Acumulado do ano</Text>
-        <Text style={styles.sectionSubtitle}>
-          {yearToDateLabel}: {year} x {previousYear}
-        </Text>
-        <View style={styles.periodList}>
-          <PeriodRow
-            label="Faturamento"
-            current={yearToDateCurrent.revenue}
-            previous={yearToDatePrevious.revenue}
-            format={formatCurrency}
-          />
-          <View style={styles.divider} />
-          <PeriodRow
-            label="Atendimentos"
-            current={yearToDateCurrent.appointments}
-            previous={yearToDatePrevious.appointments}
-            format={formatCount}
-          />
-          <View style={styles.divider} />
-          <PeriodRow
-            label="Ticket médio"
-            current={yearToDateCurrent.averageTicket}
-            previous={yearToDatePrevious.averageTicket}
-            format={formatCurrency}
-          />
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Clientes</Text>
-        <View style={styles.clientsGrid}>
-          <View style={styles.clientsCell}>
-            <Text style={styles.clientsValue}>{formatCount(summary.registeredClients)}</Text>
-            <Text style={styles.clientsLabel}>cadastradas</Text>
-          </View>
-          <View style={styles.clientsCell}>
-            <Text style={styles.clientsValue}>{formatCount(selectedEntry.current.newClients)}</Text>
-            <Text style={styles.clientsLabel}>novas em {MONTH_SHORT_LABELS[selectedMonthIndex]}</Text>
-          </View>
-          <View style={styles.clientsCell}>
-            <Text style={styles.clientsValue}>{formatCount(selectedEntry.current.clientsServed)}</Text>
-            <Text style={styles.clientsLabel}>atendidas em {MONTH_SHORT_LABELS[selectedMonthIndex]}</Text>
-          </View>
-        </View>
-        <PeriodRow
-          label={`Novas no ano (${yearToDateLastIndex === 11 ? 'jan a dez' : `jan a ${MONTH_SHORT_LABELS[yearToDateLastIndex]}`})`}
-          current={yearToDateCurrent.newClients}
-          previous={yearToDatePrevious.newClients}
-          format={formatCount}
-        />
-        <Text style={styles.noteText}>Nova = primeiro atendimento com você naquele mês.</Text>
-      </View>
+      )}
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Dia a dia</Text>
@@ -1007,12 +1047,13 @@ const styles = StyleSheet.create({
   },
   comparisonFooter: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 6,
+    columnGap: 6,
+    rowGap: 3,
     marginTop: 4,
   },
   comparisonPrevious: {
-    flexShrink: 1,
     fontSize: 11,
     color: colors.darkGray,
   },
@@ -1072,12 +1113,33 @@ const styles = StyleSheet.create({
   },
   periodLabel: {
     flex: 1,
+    minWidth: 96,
     fontSize: 14,
     fontWeight: '700',
     color: colors.text,
   },
   periodValues: {
+    flexShrink: 1,
     alignItems: 'flex-end',
+  },
+  periodFooter: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    columnGap: 6,
+    rowGap: 3,
+    marginTop: 2,
+  },
+  placeholderSection: {
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 24,
+  },
+  placeholderText: {
+    fontSize: 13,
+    color: colors.darkGray,
+    textAlign: 'center',
   },
   periodCurrent: {
     fontSize: 15,
