@@ -42,6 +42,7 @@ describe('preferencias da conta', () => {
       discountEnabled: false,
       flexibleDurationEnabled: false,
       durationRulerEnabled: true,
+      homeServiceEnabled: false,
     });
   });
 
@@ -52,7 +53,7 @@ describe('preferencias da conta', () => {
       discountEnabled: true,
       flexibleDurationEnabled: 'sim',
       legado: true,
-    })).toEqual({ discountEnabled: true, flexibleDurationEnabled: false, durationRulerEnabled: true });
+    })).toEqual({ discountEnabled: true, flexibleDurationEnabled: false, durationRulerEnabled: true, homeServiceEnabled: false });
   });
 
   it('a regua nasce ligada e segue o que a dona escolheu', () => {
@@ -61,6 +62,14 @@ describe('preferencias da conta', () => {
     expect(store.getAccountSettings().durationRulerEnabled).toBe(true);
     expect(store.normalizeAccountSettings({ durationRulerEnabled: false }).durationRulerEnabled).toBe(false);
     expect(store.normalizeAccountSettings({ durationRulerEnabled: 'nao' }).durationRulerEnabled).toBe(true);
+  });
+
+  it('o atendimento a domicilio nasce desligado e segue o que a dona escolheu', () => {
+    const { store } = loadModules();
+
+    expect(store.getAccountSettings().homeServiceEnabled).toBe(false);
+    expect(store.normalizeAccountSettings({ homeServiceEnabled: true }).homeServiceEnabled).toBe(true);
+    expect(store.normalizeAccountSettings({ homeServiceEnabled: 'sim' }).homeServiceEnabled).toBe(false);
   });
 
   it('abre com a ultima leitura guardada no aparelho', async () => {
@@ -90,6 +99,7 @@ describe('preferencias da conta', () => {
       discountEnabled: false,
       flexibleDurationEnabled: true,
       durationRulerEnabled: true,
+      homeServiceEnabled: false,
     });
   });
 
@@ -108,6 +118,7 @@ describe('preferencias da conta', () => {
       discountEnabled: true,
       flexibleDurationEnabled: false,
       durationRulerEnabled: true,
+      homeServiceEnabled: false,
     });
   });
 
@@ -172,6 +183,7 @@ describe('preferencias da conta', () => {
       discountEnabled: false,
       flexibleDurationEnabled: false,
       durationRulerEnabled: true,
+      homeServiceEnabled: false,
     });
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   });

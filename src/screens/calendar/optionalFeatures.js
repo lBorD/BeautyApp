@@ -9,3 +9,7 @@ export const canAdjustDuration = (settings, appointment = null) => Boolean(
 export const canApplyDiscount = (settings, appointment = null) => Boolean(
   settings?.discountEnabled || appointment?.discount,
 );
+
+export const canMarkHomeService = (settings, appointment = null) => Boolean(
+  settings?.homeServiceEnabled || appointment?.isHomeService,
+);
