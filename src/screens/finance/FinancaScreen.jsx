@@ -15,6 +15,7 @@ import colors from '../../constants/colors';
 import useScreenTopPadding from '../../hooks/useScreenTopPadding';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import { listAppointments } from '../../services/private/appointmentAPI';
+import { getAppointmentTotal } from '../calendar/appointmentPricing';
 
 const VALID_FINANCE_STATUSES = ['scheduled', 'completed'];
 
@@ -80,9 +81,12 @@ const getPositiveCurrencyValue = (value = 0) => {
   return Number.isFinite(numericValue) ? Math.max(numericValue, 0) : 0;
 };
 
+// O que a cliente paga: com desconto, o total; sem, o valor cheio.
+const getAppointmentTotalValue = (appointment) => getPositiveCurrencyValue(getAppointmentTotal(appointment));
+
 const getRemainingAmount = (appointment) => (
   Math.max(
-    getPositiveCurrencyValue(appointment.price) - getPositiveCurrencyValue(appointment.depositAmount),
+    getAppointmentTotalValue(appointment) - getPositiveCurrencyValue(appointment.depositAmount),
     0,
   )
 );
@@ -114,7 +118,7 @@ const formatAppointmentTime = (value) => new Date(value).toLocaleTimeString('pt-
 
 const sumFinancials = (appointments) => {
   const totals = appointments.reduce((acc, appointment) => {
-    const price = getPositiveCurrencyValue(appointment.price);
+    const price = getAppointmentTotalValue(appointment);
     const depositAmount = getPositiveCurrencyValue(appointment.depositAmount);
 
     return {
@@ -243,7 +247,7 @@ const AppointmentDetailRow = ({ appointment }) => {
       </View>
       <Text style={styles.appointmentService}>{getAppointmentServiceName(appointment)}</Text>
       <View style={styles.appointmentFinanceRow}>
-        <Text style={styles.appointmentFinanceText}>Total {formatCurrency(appointment.price)}</Text>
+        <Text style={styles.appointmentFinanceText}>Total {formatCurrency(getAppointmentTotalValue(appointment))}</Text>
         <Text style={styles.appointmentFinanceText}>Sinal {formatCurrency(appointment.depositAmount)}</Text>
         <Text style={styles.appointmentFinanceText}>Falta {formatCurrency(remainingAmount)}</Text>
       </View>

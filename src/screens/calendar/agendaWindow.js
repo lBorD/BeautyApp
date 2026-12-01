@@ -185,7 +185,8 @@ export const buildAgendaSections = ({
         date: bucket.date,
         relativeLabel: getRelativeDayLabel(bucket.date, referenceDate),
         activeCount: active.length,
-        forecast: active.reduce((total, item) => total + Number(item.price || 0), 0),
+        // O que a cliente paga: com desconto, o total; sem, o valor cheio.
+        forecast: active.reduce((total, item) => total + Number(item.total ?? item.price ?? 0), 0),
         data: data.length > 0 ? data : [createEmptyDayPlaceholder(bucket.key)],
       };
     });

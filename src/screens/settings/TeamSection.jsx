@@ -16,7 +16,9 @@ import {
   updateTeamMember,
 } from '../../services/private/teamAPI';
 
-const MIN_PASSWORD_LENGTH = 6;
+// Mesmo minimo da API (api#63). Senha comum demais, a API recusa e a mensagem
+// dela aparece pelo getApiError.
+const MIN_PASSWORD_LENGTH = 8;
 const emptyForm = { name: '', email: '', password: '' };
 
 const getApiError = (error, fallback) => error.response?.data?.error || fallback;
@@ -178,7 +180,7 @@ const TeamSection = () => {
           <View style={styles.inlineForm}>
             <TextInput
               style={styles.input}
-              placeholder="Nova senha"
+              placeholder={`Nova senha (mín. ${MIN_PASSWORD_LENGTH})`}
               placeholderTextColor={colors.placeholder}
               value={newPassword}
               onChangeText={setNewPassword}
@@ -253,7 +255,7 @@ const TeamSection = () => {
           />
           <TextInput
             style={styles.input}
-            placeholder="Senha inicial"
+            placeholder={`Senha inicial (mín. ${MIN_PASSWORD_LENGTH})`}
             placeholderTextColor={colors.placeholder}
             value={form.password}
             onChangeText={(password) => setForm((current) => ({ ...current, password }))}

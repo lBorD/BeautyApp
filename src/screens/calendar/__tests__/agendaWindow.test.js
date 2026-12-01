@@ -192,6 +192,15 @@ describe('resumo do periodo', () => {
     });
   });
 
+  it('o previsto usa o total com desconto quando houver', () => {
+    const sections = sectionsFor([
+      { ...buildAppointment({ id: 1, dayOffset: 0, price: 120 }), total: 108 },
+      buildAppointment({ id: 2, dayOffset: 0, hour: 14, price: 80 }),
+    ]);
+
+    expect(summarizeAgendaSections(sections).forecast).toBe(188);
+  });
+
   it('devolve zeros quando nao ha nada ativo', () => {
     expect(summarizeAgendaSections(sectionsFor([]))).toEqual({
       appointments: 0,

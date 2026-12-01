@@ -1,0 +1,201 @@
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  getItem: jest.fn(),
+  setItem: jest.fn(),
+  removeItem: jest.fn(),
+}));
+
+jest.mock('../private/accountAPI', () => ({
+  fetchAccountSettings: jest.fn(),
+  patchAccountSettings: jest.fn(),
+}));
+
+// O store guarda estado de modulo: cada teste comeca de um modulo novo.
+const loadModules = () => {
+  jest.resetModules();
+
+  return {
+    AsyncStorage: require('@react-native-async-storage/async-storage'),
+    accountAPI: require('../private/accountAPI'),
+    store: require('../accountSettingsStore'),
+    service: require('../accountSettings'),
+  };
+};
+
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+
+  return { promise, resolve, reject };
+};
+
+const flushPromises = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe('preferencias da conta', () => {
+  it('sem nada carregado, os recursos ficam desligados', () => {
+    const { store } = loadModules();
+
+    expect(store.getAccountSettings()).toEqual({
+      discountEnabled: false,
+      flexibleDurationEnabled: false,
+      durationRulerEnabled: true,
+    });
+  });
+
+  it('completa com o padrao e ignora valor que nao e booleano', () => {
+    const { store } = loadModules();
+
+    expect(store.normalizeAccountSettings({
+      discountEnabled: true,
+      flexibleDurationEnabled: 'sim',
+      legado: true,
+    })).toEqual({ discountEnabled: true, flexibleDurationEnabled: false, durationRulerEnabled: true });
+  });
+
+  it('a regua nasce ligada e segue o que a dona escolheu', () => {
+    const { store } = loadModules();
+
+    expect(store.getAccountSettings().durationRulerEnabled).toBe(true);
+    expect(store.normalizeAccountSettings({ durationRulerEnabled: false }).durationRulerEnabled).toBe(false);
+    expect(store.normalizeAccountSettings({ durationRulerEnabled: 'nao' }).durationRulerEnabled).toBe(true);
+  });
+
+  it('abre com a ultima leitura guardada no aparelho', async () => {
+    const { AsyncStorage, store } = loadModules();
+    AsyncStorage.getItem.mockResolvedValue(JSON.stringify({ discountEnabled: true }));
+
+    await store.hydrateAccountSettings();
+
+    expect(store.getAccountSettings().discountEnabled).toBe(true);
+  });
+
+  it('cache que chega depois da API nao volta ao valor velho', async () => {
+    const { AsyncStorage, accountAPI, store, service } = loadModules();
+    const cached = deferred();
+    AsyncStorage.getItem.mockReturnValue(cached.promise);
+    accountAPI.fetchAccountSettings.mockResolvedValue({
+      discountEnabled: false,
+      flexibleDurationEnabled: true,
+    });
+
+    const hydrating = store.hydrateAccountSettings();
+    await service.refreshAccountSettings();
+    cached.resolve(JSON.stringify({ discountEnabled: true }));
+    await hydrating;
+
+    expect(store.getAccountSettings()).toEqual({
+      discountEnabled: false,
+      flexibleDurationEnabled: true,
+      durationRulerEnabled: true,
+    });
+  });
+
+  it('aplica a resposta da API e avisa quem acompanha', async () => {
+    const { accountAPI, store, service } = loadModules();
+    const listener = jest.fn();
+    store.subscribeAccountSettings(listener);
+    accountAPI.fetchAccountSettings.mockResolvedValue({
+      discountEnabled: true,
+      flexibleDurationEnabled: false,
+    });
+
+    await service.refreshAccountSettings();
+
+    expect(listener).toHaveBeenLastCalledWith({
+      discountEnabled: true,
+      flexibleDurationEnabled: false,
+      durationRulerEnabled: true,
+    });
+  });
+
+  it('descarta leitura que saiu antes de uma alteracao feita no aparelho', async () => {
+    const { accountAPI, store, service } = loadModules();
+    const reading = deferred();
+    accountAPI.fetchAccountSettings.mockReturnValue(reading.promise);
+    accountAPI.patchAccountSettings.mockResolvedValue({
+      discountEnabled: true,
+      flexibleDurationEnabled: false,
+    });
+
+    const refreshing = service.refreshAccountSettings();
+    await service.changeAccountSetting('discountEnabled', true);
+    reading.resolve({ discountEnabled: false, flexibleDurationEnabled: false });
+    await refreshing;
+
+    expect(store.getAccountSettings().discountEnabled).toBe(true);
+  });
+
+  it('liga na hora e fica com a resposta da API', async () => {
+    const { accountAPI, store, service } = loadModules();
+    const saving = deferred();
+    accountAPI.patchAccountSettings.mockReturnValue(saving.promise);
+
+    const changing = service.changeAccountSetting('flexibleDurationEnabled', true);
+    await flushPromises();
+
+    expect(store.getAccountSettings().flexibleDurationEnabled).toBe(true);
+    expect(accountAPI.patchAccountSettings).toHaveBeenCalledWith({ flexibleDurationEnabled: true });
+
+    saving.resolve({ discountEnabled: false, flexibleDurationEnabled: true });
+    await changing;
+
+    expect(store.getAccountSettings().flexibleDurationEnabled).toBe(true);
+  });
+
+  it('volta ao valor anterior quando a API recusa', async () => {
+    const { accountAPI, store, service } = loadModules();
+    accountAPI.patchAccountSettings.mockRejectedValue(new Error('offline'));
+
+    await expect(service.changeAccountSetting('discountEnabled', true)).rejects.toThrow('offline');
+
+    expect(store.getAccountSettings().discountEnabled).toBe(false);
+  });
+
+  it('sessao que expira durante a alteracao nao grava as preferencias da conta anterior', async () => {
+    const { AsyncStorage, accountAPI, store, service } = loadModules();
+    await store.setAccountSettings({ discountEnabled: true });
+    const saving = deferred();
+    accountAPI.patchAccountSettings.mockReturnValue(saving.promise);
+
+    const changing = service.changeAccountSetting('flexibleDurationEnabled', true);
+    await flushPromises();
+    // O interceptor da API faz o logout antes de o erro chegar aqui.
+    await store.clearAccountSettings();
+    AsyncStorage.setItem.mockClear();
+    saving.reject(new Error('Sessão expirada'));
+
+    await expect(changing).rejects.toThrow('Sessão expirada');
+    expect(store.getAccountSettings()).toEqual({
+      discountEnabled: false,
+      flexibleDurationEnabled: false,
+      durationRulerEnabled: true,
+    });
+    expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+  });
+
+  it('leitura que chega depois do logout e descartada', async () => {
+    const { accountAPI, store, service } = loadModules();
+    const reading = deferred();
+    accountAPI.fetchAccountSettings.mockReturnValue(reading.promise);
+
+    const refreshing = service.refreshAccountSettings();
+    await store.clearAccountSettings();
+    reading.resolve({ discountEnabled: true, flexibleDurationEnabled: true });
+    await refreshing;
+
+    expect(store.getAccountSettings().discountEnabled).toBe(false);
+  });
+
+  it('logout volta ao padrao e apaga o cache', async () => {
+    const { AsyncStorage, store } = loadModules();
+    await store.setAccountSettings({ discountEnabled: true });
+
+    await store.clearAccountSettings();
+
+    expect(store.getAccountSettings().discountEnabled).toBe(false);
+    expect(AsyncStorage.removeItem).toHaveBeenCalledWith('accountSettings');
+  });
+});

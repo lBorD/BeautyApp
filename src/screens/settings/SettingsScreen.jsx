@@ -22,6 +22,7 @@ import {
   getGoogleCalendarStatus,
 } from '../../services/private/googleCalendarAPI';
 import { logout } from '../../services/sessionManager';
+import OptionalFeaturesSection from './OptionalFeaturesSection';
 import TeamSection from './TeamSection';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -255,6 +256,8 @@ const SettingsScreen = () => {
           </TouchableOpacity>
         )}
       </View>
+
+      {!isStaff && <OptionalFeaturesSection />}
 
       {!isStaff && <TeamSection />}
 

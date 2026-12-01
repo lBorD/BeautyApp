@@ -9,6 +9,7 @@ import { setAuthToken, setAuthUser } from '../../services/authStorage';
 import Button from '../../components/button';
 import Toggle from '../../components/toggle';
 import colors from '../../constants/colors';
+import { getLoginErrorAlert } from './loginErrors';
 
 const APP_VERSION = appPackage.version || '0.0.0';
 
@@ -96,13 +97,9 @@ const LoginScreen = () => {
     } catch (error) {
       console.error('Erro ao fazer login:', error);
 
-      // Funcionaria desativada pela dona: a API explica o motivo.
-      if (error.response?.status === 403 && error.response.data?.message) {
-        Alert.alert('Acesso desativado', error.response.data.message);
-        return;
-      }
-
-      Alert.alert('Erro', 'Não foi possível fazer login agora. Tente novamente.');
+      // Senha errada, acesso desativado ou muitas tentativas: a API explica o motivo.
+      const { title, message } = getLoginErrorAlert(error);
+      Alert.alert(title, message);
     } finally {
       setIsLoading(false);
     }
