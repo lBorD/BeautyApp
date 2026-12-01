@@ -10,6 +10,7 @@ import {
   ScrollView,
   SectionList,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -52,7 +53,7 @@ import {
   normalizeCustomDuration,
 } from './appointmentDuration';
 import DurationEditor from './DurationEditor';
-import { canAdjustDuration, canApplyDiscount } from './optionalFeatures';
+import { canAdjustDuration, canApplyDiscount, canMarkHomeService } from './optionalFeatures';
 import useAccountSettings from '../../hooks/useAccountSettings';
 import {
   AGENDA_MAX_LOOKAHEAD_DAYS,
@@ -293,6 +294,7 @@ const AgendaScreen = () => {
     depositPercent: DEFAULT_DEPOSIT_PERCENT,
     depositAmount: 0,
     depositMode: 'percent',
+    isHomeService: false,
     notes: '',
   });
   // Forca o campo de sinal a redesenhar quando o valor externo nao muda de numero
@@ -412,6 +414,7 @@ const AgendaScreen = () => {
   const accountSettings = useAccountSettings();
   const isDurationAdjustable = canAdjustDuration(accountSettings, editingAppointment);
   const isDiscountAvailable = canApplyDiscount(accountSettings, editingAppointment);
+  const isHomeServiceAvailable = canMarkHomeService(accountSettings, editingAppointment);
 
   // O desconto sai da soma dos servicos (snapshot ou preco de hoje), entao o %
   // acompanha um reajuste e o R$ fica. Sinal e "falta pagar" valem sobre o total.
@@ -981,6 +984,7 @@ const AgendaScreen = () => {
       depositPercent: DEFAULT_DEPOSIT_PERCENT,
       depositAmount: 0,
       depositMode: 'percent',
+      isHomeService: false,
       notes: '',
     });
     setDepositSyncToken((token) => token + 1);
@@ -1025,6 +1029,7 @@ const AgendaScreen = () => {
       depositPercent: appointmentDepositPercent,
       depositAmount: appointmentDepositAmount,
       depositMode: appointmentDepositPercent === null ? 'manual' : 'percent',
+      isHomeService: appointment.isHomeService === true,
       notes: appointment.notes || '',
     });
     setDepositSyncToken((token) => token + 1);
@@ -1248,6 +1253,8 @@ const AgendaScreen = () => {
       ...(form.discount || isEditing
         ? { discount: form.discount ? { type: form.discount.type, value: form.discount.value } : null }
         : {}),
+      // Mesma regra: na edicao vai sempre, para desmarcar tambem chegar a API.
+      ...(form.isHomeService || isEditing ? { isHomeService: form.isHomeService } : {}),
     };
 
     setConflictConfirmationVisible(false);
@@ -1777,6 +1784,13 @@ const AgendaScreen = () => {
             </Text>
           </View>
 
+          {appointment.isHomeService && (
+            <View style={styles.detailsWhen}>
+              <Ionicons name="car-outline" size={16} color={colors.primary} />
+              <Text style={styles.detailsWhenText}>A domicílio</Text>
+            </View>
+          )}
+
           <View style={styles.detailsMoneyRow}>
             <View style={styles.detailsMoneyItem}>
               <Text style={styles.detailsMoneyLabel}>Valor total</Text>
@@ -1895,7 +1909,7 @@ const AgendaScreen = () => {
         activeOpacity={0.85}
         onPress={() => openAppointmentDetails(item)}
         accessibilityRole="button"
-        accessibilityLabel={`Detalhes do atendimento de ${item.clientName || 'cliente'} às ${formatTime(item.startAt)}`}
+        accessibilityLabel={`Detalhes do atendimento de ${item.clientName || 'cliente'} às ${formatTime(item.startAt)}${item.isHomeService ? ', a domicílio' : ''}`}
       >
       <Animated.View style={[
         styles.card,
@@ -1947,9 +1961,19 @@ const AgendaScreen = () => {
 
         <View style={styles.cardDetailsRow}>
           <View style={styles.cardMainInfo}>
-            <Text style={[styles.cardTitle, isCanceled && styles.canceledCardText]} numberOfLines={2}>
-              {item.clientName || 'Cliente'}
-            </Text>
+            <View style={styles.cardTitleRow}>
+              <Text style={[styles.cardTitle, styles.cardTitleText, isCanceled && styles.canceledCardText]} numberOfLines={2}>
+                {item.clientName || 'Cliente'}
+              </Text>
+              {item.isHomeService && (
+                <Ionicons
+                  name="car-outline"
+                  size={18}
+                  color={isCanceled ? colors.darkGray : colors.primary}
+                  style={styles.cardHomeServiceIcon}
+                />
+              )}
+            </View>
             <Text style={[styles.cardSubtitle, isCanceled && styles.canceledCardText]} numberOfLines={2}>
               {getAppointmentServiceName(item) || 'Serviço'}
             </Text>
@@ -2439,6 +2463,21 @@ const AgendaScreen = () => {
                 </TouchableOpacity>
               </View>
 
+              {isHomeServiceAvailable && (
+                <View style={styles.homeServiceRow}>
+                  <Ionicons name="car-outline" size={20} color={colors.primary} />
+                  <Text style={styles.homeServiceLabel}>Atendimento a domicílio</Text>
+                  <Switch
+                    value={form.isHomeService}
+                    onValueChange={(value) => setForm((prev) => ({ ...prev, isHomeService: value }))}
+                    trackColor={{ false: colors.lightGray, true: colors.primary }}
+                    thumbColor={colors.white}
+                    ios_backgroundColor={colors.lightGray}
+                    accessibilityLabel="Atendimento a domicílio"
+                  />
+                </View>
+              )}
+
               <Text style={styles.fieldLabel}>Observações (opcional)</Text>
               <TextInput
                 style={[styles.input, styles.notesInput]}
@@ -2749,6 +2788,17 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontWeight: '700',
     lineHeight: 19,
+  },
+  cardTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  cardTitleText: {
+    flexShrink: 1,
+  },
+  cardHomeServiceIcon: {
+    flexShrink: 0,
   },
   cardSubtitle: {
     color: colors.darkGray,
@@ -3245,6 +3295,23 @@ const styles = StyleSheet.create({
   dateTimeRow: {
     flexDirection: 'row',
     gap: 10,
+  },
+  homeServiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  homeServiceLabel: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
   },
   dateTimeButton: {
     flex: 1,

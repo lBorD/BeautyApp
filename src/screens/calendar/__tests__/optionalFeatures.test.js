@@ -1,7 +1,7 @@
-import { canAdjustDuration, canApplyDiscount } from '../optionalFeatures';
+import { canAdjustDuration, canApplyDiscount, canMarkHomeService } from '../optionalFeatures';
 
-const off = { discountEnabled: false, flexibleDurationEnabled: false };
-const on = { discountEnabled: true, flexibleDurationEnabled: true };
+const off = { discountEnabled: false, flexibleDurationEnabled: false, homeServiceEnabled: false };
+const on = { discountEnabled: true, flexibleDurationEnabled: true, homeServiceEnabled: true };
 
 describe('canAdjustDuration', () => {
   it('oferece o ajuste quando a dona ligou a duracao flexivel', () => {
@@ -34,5 +34,21 @@ describe('canApplyDiscount', () => {
 
   it('mantem editavel o atendimento que ja tem desconto', () => {
     expect(canApplyDiscount(off, { discount: { type: 'percent', value: 10, amount: 12 } })).toBe(true);
+  });
+});
+
+describe('canMarkHomeService', () => {
+  it('oferece a marcacao quando a dona ligou o recurso', () => {
+    expect(canMarkHomeService(on)).toBe(true);
+  });
+
+  it('esconde a marcacao quando o recurso esta desligado', () => {
+    expect(canMarkHomeService(off)).toBe(false);
+    expect(canMarkHomeService(off, { isHomeService: false })).toBe(false);
+    expect(canMarkHomeService(undefined)).toBe(false);
+  });
+
+  it('mantem a marcacao no atendimento que ja e a domicilio, para poder desmarcar', () => {
+    expect(canMarkHomeService(off, { isHomeService: true })).toBe(true);
   });
 });

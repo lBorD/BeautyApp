@@ -10,6 +10,8 @@ export const DEFAULT_ACCOUNT_SETTINGS = Object.freeze({
   // Como ajustar a duracao: true = digitar + regua, false = so digitar. Mesmo
   // padrao da API (lBorD/api#56).
   durationRulerEnabled: true,
+  // Marcar atendimento a domicilio (lBorD/api#77).
+  homeServiceEnabled: false,
 });
 
 const SETTING_KEYS = Object.keys(DEFAULT_ACCOUNT_SETTINGS);
