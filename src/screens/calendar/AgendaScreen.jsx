@@ -1787,7 +1787,7 @@ const AgendaScreen = () => {
           {appointment.isHomeService && (
             <View style={styles.detailsWhen}>
               <Ionicons name="car-outline" size={16} color={colors.primary} />
-              <Text style={styles.detailsWhenText}>A domicílio</Text>
+              <Text style={[styles.detailsWhenText, styles.detailsHomeServiceText]}>A domicílio</Text>
             </View>
           )}
 
@@ -2872,6 +2872,10 @@ const styles = StyleSheet.create({
   // O dia da semana vem capitalizado; o aviso de duracao nao.
   detailsWhenAdjusted: {
     color: colors.darkGray,
+    textTransform: 'none',
+  },
+  // A data do detalhe usa capitalize; o aviso de domicilio fica como escrito.
+  detailsHomeServiceText: {
     textTransform: 'none',
   },
   detailsDiscountText: {
