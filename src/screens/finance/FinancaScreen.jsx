@@ -30,6 +30,7 @@ import {
   getSummaryRange,
   getYearToDateLastMonthIndex,
   hasAnyMovement,
+  stepMonth,
   sumPeriod,
 } from './financeMetrics';
 
@@ -371,6 +372,106 @@ const InsightModal = ({ insight, onClose }) => (
   </Modal>
 );
 
+// Seletor de mes (#150): os 12 meses do ano numa grade, com o ano em cima.
+// Tocar num mes fecha o seletor e leva a tela inteira para ele. Tocar fora
+// tambem fecha, porque e o que a usuaria tenta primeiro.
+const MonthPickerModal = ({
+  visible,
+  pickerYear,
+  selectedYear,
+  selectedMonthIndex,
+  canGoToPreviousYear,
+  canGoToNextYear,
+  onChangeYear,
+  onSelectMonth,
+  onClose,
+}) => {
+  const today = new Date();
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.modalOverlay}>
+        <TouchableOpacity
+          style={StyleSheet.absoluteFill}
+          activeOpacity={1}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Fechar seletor de mês"
+        />
+        <View style={styles.modalContent}>
+          <View style={styles.modalHeader}>
+            <View style={styles.modalTitleArea}>
+              <Text style={styles.modalTitle}>Escolha o mês</Text>
+            </View>
+            <TouchableOpacity
+              style={styles.modalCloseButton}
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Fechar seletor de mês"
+            >
+              <Ionicons name="close" size={22} color={colors.text} />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.pickerYearRow}>
+            <TouchableOpacity
+              style={[styles.roundButton, !canGoToPreviousYear && styles.roundButtonDisabled]}
+              onPress={() => onChangeYear(-1)}
+              disabled={!canGoToPreviousYear}
+              accessibilityRole="button"
+              accessibilityLabel="Ano anterior"
+            >
+              <Ionicons name="chevron-back" size={22} color={colors.primary} />
+            </TouchableOpacity>
+            <Text style={styles.pickerYearText}>{pickerYear}</Text>
+            <TouchableOpacity
+              style={[styles.roundButton, !canGoToNextYear && styles.roundButtonDisabled]}
+              onPress={() => onChangeYear(1)}
+              disabled={!canGoToNextYear}
+              accessibilityRole="button"
+              accessibilityLabel="Próximo ano"
+            >
+              <Ionicons name="chevron-forward" size={22} color={colors.primary} />
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.monthGrid}>
+            {MONTH_LONG_LABELS.map((label, monthIndex) => {
+              const isSelected = pickerYear === selectedYear && monthIndex === selectedMonthIndex;
+              const isCurrentMonth = pickerYear === today.getFullYear() && monthIndex === today.getMonth();
+
+              return (
+                <View key={label} style={styles.monthCellWrapper}>
+                  <TouchableOpacity
+                    style={[
+                      styles.monthCell,
+                      isCurrentMonth && styles.monthCellCurrent,
+                      isSelected && styles.monthCellSelected,
+                    ]}
+                    onPress={() => onSelectMonth(monthIndex)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    accessibilityLabel={`${label} de ${pickerYear}${isCurrentMonth ? ', mês atual' : ''}`}
+                  >
+                    <Text style={[styles.monthCellText, isSelected && styles.monthCellTextSelected]}>
+                      {capitalize(label)}
+                    </Text>
+                    {isCurrentMonth ? (
+                      <Text style={[styles.monthCellHint, isSelected && styles.monthCellTextSelected]}>
+                        mês atual
+                      </Text>
+                    ) : null}
+                  </TouchableOpacity>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
 const getPhaseNote = (phase) => {
   if (phase === 'current') {
     return 'Mês em andamento: já conta o que ainda está agendado.';
@@ -396,6 +497,9 @@ const FinancaScreen = () => {
   // Comparativo: resumo mensal do ano escolhido e do anterior (lBorD/api#76).
   const [year, setYear] = useState(initialYear);
   const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => getDefaultMonthIndex(initialYear));
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  // Ano mostrado dentro do seletor: so vale para a tela quando ela escolhe o mes.
+  const [pickerYear, setPickerYear] = useState(initialYear);
   const [metricKey, setMetricKey] = useState('revenue');
   const [summary, setSummary] = useState({ year: null, months: [], registeredClients: 0 });
   const [summaryLoading, setSummaryLoading] = useState(false);
@@ -484,17 +588,43 @@ const FinancaScreen = () => {
 
   const maxYear = new Date().getFullYear() + 1;
 
-  const changeYear = (delta) => {
-    const nextYear = year + delta;
+  const isYearAllowed = (targetYear) => targetYear >= MIN_YEAR && targetYear <= maxYear;
 
-    if (nextYear < MIN_YEAR || nextYear > maxYear) {
+  // Unico caminho para trocar o mes em foco: se o ano mudar, busca o resumo dele.
+  const goToMonth = (targetYear, targetMonthIndex) => {
+    if (!isYearAllowed(targetYear)) {
       return;
     }
 
-    yearRef.current = nextYear;
-    setYear(nextYear);
-    setSelectedMonthIndex(getDefaultMonthIndex(nextYear));
-    loadSummary(nextYear);
+    setSelectedMonthIndex(targetMonthIndex);
+
+    if (targetYear !== year) {
+      yearRef.current = targetYear;
+      setYear(targetYear);
+      loadSummary(targetYear);
+    }
+  };
+
+  // Setas do topo: um mes por toque, e o ano vira junto em janeiro/dezembro.
+  const previousMonthTarget = stepMonth({ year, monthIndex: selectedMonthIndex }, -1);
+  const nextMonthTarget = stepMonth({ year, monthIndex: selectedMonthIndex }, 1);
+  const canGoToPreviousMonth = isYearAllowed(previousMonthTarget.year);
+  const canGoToNextMonth = isYearAllowed(nextMonthTarget.year);
+
+  const openMonthPicker = () => {
+    setPickerYear(year);
+    setMonthPickerOpen(true);
+  };
+
+  const changePickerYear = (delta) => {
+    if (isYearAllowed(pickerYear + delta)) {
+      setPickerYear(pickerYear + delta);
+    }
+  };
+
+  const selectMonthFromPicker = (monthIndex) => {
+    setMonthPickerOpen(false);
+    goToMonth(pickerYear, monthIndex);
   };
 
   const entries = useMemo(() => buildYearComparison(
@@ -631,29 +761,42 @@ const FinancaScreen = () => {
         />
       )}
     >
-      <View style={styles.titleRow}>
-        <Text style={styles.title}>Financeiro</Text>
-        <View style={styles.yearSelector}>
-          <TouchableOpacity
-            style={styles.yearButton}
-            onPress={() => changeYear(-1)}
-            disabled={year <= MIN_YEAR}
-            accessibilityRole="button"
-            accessibilityLabel="Ano anterior"
-          >
-            <Ionicons name="chevron-back" size={18} color={year <= MIN_YEAR ? colors.lightGray : colors.primary} />
-          </TouchableOpacity>
-          <Text style={styles.yearText}>{year}</Text>
-          <TouchableOpacity
-            style={styles.yearButton}
-            onPress={() => changeYear(1)}
-            disabled={year >= maxYear}
-            accessibilityRole="button"
-            accessibilityLabel="Próximo ano"
-          >
-            <Ionicons name="chevron-forward" size={18} color={year >= maxYear ? colors.lightGray : colors.primary} />
-          </TouchableOpacity>
-        </View>
+      <Text style={styles.title}>Financeiro</Text>
+
+      {/* Um lugar so para escolher o periodo (#150): setas para andar mes a mes
+          e o nome do mes abre a lista. Fica fora do card para nao sumir
+          enquanto o ano novo carrega. */}
+      <View style={styles.periodBar}>
+        <TouchableOpacity
+          style={[styles.roundButton, !canGoToPreviousMonth && styles.roundButtonDisabled]}
+          onPress={() => goToMonth(previousMonthTarget.year, previousMonthTarget.monthIndex)}
+          disabled={!canGoToPreviousMonth}
+          accessibilityRole="button"
+          accessibilityLabel="Mês anterior"
+        >
+          <Ionicons name="chevron-back" size={22} color={colors.primary} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.periodButton}
+          onPress={openMonthPicker}
+          accessibilityRole="button"
+          accessibilityLabel={`${capitalize(selectedMonthName)} de ${year}. Toque para escolher outro mês`}
+        >
+          <Ionicons name="calendar-outline" size={18} color={colors.primary} />
+          <Text style={styles.periodText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {capitalize(selectedMonthName)} de {year}
+          </Text>
+          <Ionicons name="chevron-down" size={16} color={colors.darkGray} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.roundButton, !canGoToNextMonth && styles.roundButtonDisabled]}
+          onPress={() => goToMonth(nextMonthTarget.year, nextMonthTarget.monthIndex)}
+          disabled={!canGoToNextMonth}
+          accessibilityRole="button"
+          accessibilityLabel="Próximo mês"
+        >
+          <Ionicons name="chevron-forward" size={22} color={colors.primary} />
+        </TouchableOpacity>
       </View>
 
       {summaryError ? (
@@ -676,7 +819,7 @@ const FinancaScreen = () => {
           <View style={styles.section}>
             <View style={styles.sectionHeaderRow}>
               <View style={styles.sectionTitleArea}>
-                <Text style={styles.sectionTitle}>{capitalize(selectedMonthName)} de {year}</Text>
+                <Text style={styles.sectionTitle}>Resumo de {selectedMonthName}</Text>
                 <Text style={styles.sectionSubtitle}>comparado com {selectedMonthName} de {previousYear}</Text>
               </View>
               {summaryLoading ? <ActivityIndicator size="small" color={colors.primary} /> : null}
@@ -886,6 +1029,18 @@ const FinancaScreen = () => {
         insight={selectedInsight}
         onClose={() => setSelectedInsightKey(null)}
       />
+
+      <MonthPickerModal
+        visible={monthPickerOpen}
+        pickerYear={pickerYear}
+        selectedYear={year}
+        selectedMonthIndex={selectedMonthIndex}
+        canGoToPreviousYear={isYearAllowed(pickerYear - 1)}
+        canGoToNextYear={isYearAllowed(pickerYear + 1)}
+        onChangeYear={changePickerYear}
+        onSelectMonth={selectMonthFromPicker}
+        onClose={() => setMonthPickerOpen(false)}
+      />
     </ScrollView>
   );
 };
@@ -911,34 +1066,101 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.darkGray,
   },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 16,
-  },
   title: {
     fontSize: 28,
     fontWeight: 'bold',
     color: colors.text,
+    marginBottom: 12,
   },
-  yearSelector: {
+  periodBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 999,
-    paddingHorizontal: 4,
-  },
-  yearButton: {
+    borderRadius: 14,
     padding: 6,
+    marginBottom: 12,
   },
-  yearText: {
-    minWidth: 44,
-    textAlign: 'center',
-    fontSize: 15,
+  // Alvo de toque de 44pt: botao que a usuaria acerta sem mirar.
+  roundButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(165, 133, 102, 0.12)',
+  },
+  roundButtonDisabled: {
+    opacity: 0.35,
+  },
+  periodButton: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  periodText: {
+    flexShrink: 1,
+    fontSize: 17,
     fontWeight: '800',
     color: colors.text,
+  },
+  pickerYearRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 24,
+    marginBottom: 14,
+  },
+  pickerYearText: {
+    minWidth: 64,
+    textAlign: 'center',
+    fontSize: 20,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  monthGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginHorizontal: -4,
+  },
+  monthCellWrapper: {
+    width: '33.333%',
+    padding: 4,
+  },
+  monthCell: {
+    minHeight: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.white,
+  },
+  monthCellCurrent: {
+    borderWidth: 2,
+    borderColor: colors.primary,
+  },
+  monthCellSelected: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  monthCellText: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  monthCellHint: {
+    marginTop: 2,
+    fontSize: 11,
+    color: colors.darkGray,
+  },
+  monthCellTextSelected: {
+    color: colors.white,
   },
   errorCard: {
     flexDirection: 'row',

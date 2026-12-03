@@ -55,6 +55,13 @@ export const getDefaultMonthIndex = (year, today = new Date()) => {
   return year < today.getFullYear() ? 11 : 0;
 };
 
+// Anda `delta` meses a partir de `{ year, monthIndex }`, atravessando o ano:
+// um mes antes de janeiro e dezembro do ano anterior.
+export const stepMonth = ({ year, monthIndex }, delta) => {
+  const index = year * 12 + monthIndex + delta;
+  return { year: Math.floor(index / 12), monthIndex: ((index % 12) + 12) % 12 };
+};
+
 const normalizeMonth = (month, key) => ({
   ...EMPTY_MONTH,
   ...(month || {}),

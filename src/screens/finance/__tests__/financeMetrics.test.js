@@ -10,6 +10,7 @@ import {
   getSummaryRange,
   getYearToDateLastMonthIndex,
   hasAnyMovement,
+  stepMonth,
   sumPeriod,
   toMonthKey,
 } from '../financeMetrics';
@@ -48,6 +49,13 @@ describe('financeMetrics', () => {
     expect(getDefaultMonthIndex(2026, TODAY)).toBe(10);
     expect(getDefaultMonthIndex(2025, TODAY)).toBe(11);
     expect(getDefaultMonthIndex(2027, TODAY)).toBe(0);
+  });
+
+  it('anda de mes em mes atravessando o ano', () => {
+    expect(stepMonth({ year: 2026, monthIndex: 5 }, 1)).toEqual({ year: 2026, monthIndex: 6 });
+    expect(stepMonth({ year: 2026, monthIndex: 0 }, -1)).toEqual({ year: 2025, monthIndex: 11 });
+    expect(stepMonth({ year: 2026, monthIndex: 11 }, 1)).toEqual({ year: 2027, monthIndex: 0 });
+    expect(stepMonth({ year: 2026, monthIndex: 3 }, -15)).toEqual({ year: 2025, monthIndex: 0 });
   });
 
   it('monta os 12 meses com o ano anterior ao lado e preenche os meses vazios', () => {
