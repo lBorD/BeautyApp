@@ -45,6 +45,15 @@ import {
   hasCatalogPriceUpdate,
   resolveAppointmentServices,
 } from './appointmentPricing';
+import {
+  addServiceOccurrence,
+  canAddServiceOccurrence,
+  countServiceOccurrences,
+  formatServiceNames,
+  groupSelectedServices,
+  removeAllServiceOccurrences,
+  removeServiceOccurrence,
+} from './serviceSelection';
 import DiscountEditor from './DiscountEditor';
 import {
   calculateEndAt,
@@ -171,10 +180,8 @@ const getAppointmentServiceName = (appointment) => {
     return appointment.serviceName;
   }
 
-  return getAppointmentServices(appointment)
-    .map((service) => service.serviceName || service.name)
-    .filter(Boolean)
-    .join(' + ');
+  return formatServiceNames(getAppointmentServices(appointment)
+    .map((service) => service.serviceName || service.name));
 };
 
 const calculateServicesTotal = (services) => services.reduce((totals, service) => ({
@@ -386,13 +393,22 @@ const AgendaScreen = () => {
       : [];
   }, [serviceSearch, services]);
 
-  const serviceOptions = useMemo(() => {
-    const selectedNotInResults = selectedServices.filter((selectedService) => (
-      !searchedServiceOptions.some((service) => Number(service.id) === Number(selectedService.id))
-    ));
+  // O que ja esta no atendimento aparece na lista "No atendimento", com a
+  // quantidade (#148); os chips ficam so com o resultado da busca.
+  const selectedServiceGroups = useMemo(
+    () => groupSelectedServices(selectedServices),
+    [selectedServices],
+  );
 
-    return [...selectedNotInResults, ...searchedServiceOptions];
-  }, [searchedServiceOptions, selectedServices]);
+  // Trocar a selecao ou a quantidade volta a duracao ao padrao do novo
+  // conjunto: o ajuste valia para o conjunto anterior.
+  const updateSelectedServiceIds = useCallback((update) => {
+    setForm((prev) => ({
+      ...prev,
+      serviceIds: update(prev.serviceIds),
+      durationMinutes: null,
+    }));
+  }, []);
 
   const selectedServicesTotal = useMemo(
     () => calculateServicesTotal(selectedServices),
@@ -2277,28 +2293,21 @@ const AgendaScreen = () => {
                 )}
               </View>
               <View style={styles.chipsWrap}>
-                {serviceOptions.map((service) => {
-                  const isActive = form.serviceIds.some((serviceId) => Number(serviceId) === Number(service.id));
+                {searchedServiceOptions.map((service) => {
+                  const count = countServiceOccurrences(form.serviceIds, service.id);
+                  const isActive = count > 0;
                   return (
                     <TouchableOpacity
                       key={service.id}
                       style={[styles.chip, isActive && styles.chipActive]}
-                      onPress={() => {
-                        const nextServiceIds = isActive
-                          ? form.serviceIds.filter((serviceId) => Number(serviceId) !== Number(service.id))
-                          : [...form.serviceIds, service.id];
-
-                        // O ajuste valia para o conjunto anterior de servicos:
-                        // trocar a selecao volta ao padrao do novo conjunto.
-                        setForm((prev) => ({
-                          ...prev,
-                          serviceIds: nextServiceIds,
-                          durationMinutes: null,
-                        }));
-                      }}
+                      onPress={() => updateSelectedServiceIds((serviceIds) => (
+                        isActive
+                          ? removeAllServiceOccurrences(serviceIds, service.id)
+                          : addServiceOccurrence(serviceIds, service.id)
+                      ))}
                     >
                       <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
-                        {service.name} ({service.estimatedTime} min)
+                        {service.name} ({service.estimatedTime} min){count > 1 ? ` · ${count}x` : ''}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -2310,6 +2319,59 @@ const AgendaScreen = () => {
                   <Text style={styles.helperText}>Nenhum procedimento encontrado.</Text>
                 )}
               </View>
+              {selectedServiceGroups.length > 0 && (
+                <View style={styles.selectedServicesList}>
+                  <Text style={styles.selectedServicesTitle}>No atendimento</Text>
+                  {selectedServiceGroups.map((group) => {
+                    const canAddMore = canAddServiceOccurrence(form.serviceIds);
+                    const isLast = group.count === 1;
+
+                    return (
+                      <View key={group.id} style={styles.selectedServiceRow}>
+                        <View style={styles.selectedServiceInfo}>
+                          <Text style={styles.selectedServiceName} numberOfLines={2}>{group.name}</Text>
+                          <Text style={styles.selectedServiceDetail}>
+                            {formatCurrency(group.price)} · {group.estimatedTime} min
+                          </Text>
+                        </View>
+                        <View style={styles.stepper}>
+                          <TouchableOpacity
+                            style={styles.stepperButton}
+                            onPress={() => updateSelectedServiceIds((serviceIds) => (
+                              removeServiceOccurrence(serviceIds, group.id)
+                            ))}
+                            accessibilityRole="button"
+                            accessibilityLabel={isLast ? `Tirar ${group.name}` : `Tirar uma vez ${group.name}`}
+                          >
+                            <Ionicons
+                              name={isLast ? 'trash-outline' : 'remove'}
+                              size={20}
+                              color={isLast ? colors.error : colors.primary}
+                            />
+                          </TouchableOpacity>
+                          <Text
+                            style={styles.stepperValue}
+                            accessibilityLabel={`${group.count} vez(es)`}
+                          >
+                            {group.count}
+                          </Text>
+                          <TouchableOpacity
+                            style={[styles.stepperButton, !canAddMore && styles.stepperButtonDisabled]}
+                            onPress={() => updateSelectedServiceIds((serviceIds) => (
+                              addServiceOccurrence(serviceIds, group.id)
+                            ))}
+                            disabled={!canAddMore}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Repetir ${group.name}`}
+                          >
+                            <Ionicons name="add" size={20} color={colors.primary} />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
               {selectedServices.length > 0 && (
                 <View style={styles.selectionSummaryRow}>
                   <Text style={styles.selectionSummary}>{selectedServices.length} serviço(s) - </Text>
@@ -3173,6 +3235,65 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: 12,
     fontWeight: '700',
+  },
+  // Lista "No atendimento" (#148): uma linha por procedimento com − e +, no
+  // padrao de carrinho que a usuaria ja conhece. Botoes de 44pt.
+  selectedServicesList: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  selectedServicesTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.darkGray,
+    marginBottom: 2,
+  },
+  selectedServiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 6,
+  },
+  selectedServiceInfo: {
+    flex: 1,
+  },
+  selectedServiceName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  selectedServiceDetail: {
+    marginTop: 2,
+    fontSize: 12,
+    color: colors.darkGray,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  stepperButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(165, 133, 102, 0.12)',
+  },
+  stepperButtonDisabled: {
+    opacity: 0.35,
+  },
+  stepperValue: {
+    minWidth: 28,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.text,
   },
   selectionSummaryRow: {
     marginTop: 6,

@@ -41,18 +41,61 @@ describe('buildServiceSnapshotMap', () => {
   it('indexa pelo serviceId, nao pelo id da linha do snapshot', () => {
     const snapshotById = buildServiceSnapshotMap([{ id: 123, serviceId: 7, price: 80 }]);
 
-    expect(snapshotById.get(7)).toEqual({ id: 123, serviceId: 7, price: 80 });
+    expect(snapshotById.get(7)).toEqual([{ id: 123, serviceId: 7, price: 80 }]);
     expect(snapshotById.has(123)).toBe(false);
   });
 
   it('cai no id quando o snapshot nao traz serviceId', () => {
     const snapshotById = buildServiceSnapshotMap([{ id: 7, price: 80 }]);
 
-    expect(snapshotById.get(7)).toEqual({ id: 7, price: 80 });
+    expect(snapshotById.get(7)).toEqual([{ id: 7, price: 80 }]);
+  });
+
+  it('guarda cada ocorrencia do servico repetido, na ordem', () => {
+    const snapshotById = buildServiceSnapshotMap([
+      { id: 1, serviceId: 7, price: 80 },
+      { id: 2, serviceId: 9, price: 50 },
+      { id: 3, serviceId: 7, price: 90 },
+    ]);
+
+    expect(snapshotById.get(7).map((item) => item.price)).toEqual([80, 90]);
   });
 
   it('aceita lista vazia', () => {
     expect(buildServiceSnapshotMap().size).toBe(0);
+  });
+});
+
+// Mae e filha na mesma maquiagem (#148): cada ocorrencia com o seu preco.
+describe('servico repetido', () => {
+  const snapshotById = buildServiceSnapshotMap([snapshotRow]);
+
+  it('a ocorrencia que ja existia fica congelada e a nova usa o preco de hoje', () => {
+    const resolved = resolveAppointmentServices({
+      serviceIds: [7, 7],
+      snapshotById,
+      catalogServices: [catalogService],
+    });
+
+    expect(resolved.map((item) => item.price)).toEqual([80, 100]);
+  });
+
+  it('com as duas gravadas, nenhuma consulta o catalogo', () => {
+    const resolved = resolveAppointmentServices({
+      serviceIds: [7, 7],
+      snapshotById: buildServiceSnapshotMap([snapshotRow, { ...snapshotRow, price: 85 }]),
+      catalogServices: [catalogService],
+    });
+
+    expect(resolved.map((item) => item.price)).toEqual([80, 85]);
+  });
+
+  it('a oferta de preco de hoje olha so as ocorrencias que ja existiam', () => {
+    expect(hasCatalogPriceUpdate({
+      serviceIds: [7, 7],
+      snapshotById: buildServiceSnapshotMap([{ ...snapshotRow, price: 100, estimatedTime: 90 }]),
+      catalogServices: [catalogService],
+    })).toBe(false);
   });
 });
 
