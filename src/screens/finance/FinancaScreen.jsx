@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -15,9 +15,26 @@ import colors from '../../constants/colors';
 import useScreenTopPadding from '../../hooks/useScreenTopPadding';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import { listAppointments } from '../../services/private/appointmentAPI';
+import { fetchMonthlySummary } from '../../services/private/financeAPI';
 import { getAppointmentTotal } from '../calendar/appointmentPricing';
+import MonthlyBarChart from './MonthlyBarChart';
+import {
+  CHART_METRICS,
+  MONTH_LONG_LABELS,
+  MONTH_SHORT_LABELS,
+  buildYearComparison,
+  calculateAverageVariation,
+  calculateVariation,
+  formatVariation,
+  getDefaultMonthIndex,
+  getSummaryRange,
+  getYearToDateLastMonthIndex,
+  hasAnyMovement,
+  sumPeriod,
+} from './financeMetrics';
 
 const VALID_FINANCE_STATUSES = ['scheduled', 'completed'];
+const MIN_YEAR = 2020;
 
 const statusLabels = {
   scheduled: 'Agendado',
@@ -28,6 +45,8 @@ const formatCurrency = (value = 0) => Number(value || 0).toLocaleString('pt-BR',
   style: 'currency',
   currency: 'BRL',
 });
+
+const formatCount = (value = 0) => String(Number(value || 0));
 
 const roundCurrency = (value = 0) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
 
@@ -177,35 +196,61 @@ const buildInsight = ({ title, subtitle, totals, appointments, emptyText }) => {
   };
 };
 
-const SummaryCard = ({ icon, label, value, detail, variant = 'default', onPress }) => (
-  <TouchableOpacity
-    style={[styles.summaryCard, variant === 'primary' && styles.summaryCardPrimary]}
-    activeOpacity={0.82}
-    onPress={onPress}
-    disabled={!onPress}
-    accessibilityRole={onPress ? 'button' : undefined}
-  >
-    <View style={[styles.summaryIcon, variant === 'primary' && styles.summaryIconPrimary]}>
-      <Ionicons
-        name={icon}
-        size={18}
-        color={variant === 'primary' ? colors.white : colors.primary}
-      />
+const capitalize = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+
+// Verde e vermelho mais escuros que os da paleta: texto de 11pt precisa de
+// contraste de 4,5:1 sobre branco.
+const variationColors = {
+  up: 'rgba(46, 125, 50, 1)',
+  down: 'rgba(198, 40, 40, 1)',
+};
+
+const VariationBadge = ({ variation }) => {
+  const color = variationColors[variation.kind] || colors.darkGray;
+  const icon = variation.kind === 'up'
+    ? 'arrow-up'
+    : variation.kind === 'down' ? 'arrow-down' : null;
+
+  return (
+    <View style={[styles.variationBadge, { borderColor: color }]}>
+      {icon ? <Ionicons name={icon} size={11} color={color} /> : null}
+      <Text style={[styles.variationText, { color }]}>{formatVariation(variation)}</Text>
     </View>
-    {onPress ? (
-      <Ionicons
-        name="chevron-forward"
-        size={18}
-        color={variant === 'primary' ? 'rgba(255, 255, 255, 0.75)' : colors.darkGray}
-        style={styles.summaryChevron}
-      />
-    ) : null}
-    <Text style={[styles.summaryLabel, variant === 'primary' && styles.summaryLabelPrimary]}>{label}</Text>
-    <Text style={[styles.summaryValue, variant === 'primary' && styles.summaryValuePrimary]}>{value}</Text>
-    {detail ? (
-      <Text style={[styles.summaryDetail, variant === 'primary' && styles.summaryDetailPrimary]}>{detail}</Text>
-    ) : null}
-  </TouchableOpacity>
+  );
+};
+
+// Ticket medio sem atendimento nao existe: mostra "—" em vez de R$ 0,00.
+const formatAverage = (value, count) => (Number(count || 0) > 0 ? formatCurrency(value) : '—');
+
+// Um numero do mes escolhido, com o mesmo mes do ano anterior embaixo. O
+// rodape quebra linha em tela estreita em vez de cortar o valor anterior.
+const ComparisonCell = ({ label, value, previousText, variation }) => (
+  <View style={styles.comparisonCell}>
+    <Text style={styles.comparisonLabel}>{label}</Text>
+    <Text style={styles.comparisonValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+      {value}
+    </Text>
+    <View style={styles.comparisonFooter}>
+      <VariationBadge variation={variation} />
+      <Text style={styles.comparisonPrevious}>{previousText}</Text>
+    </View>
+  </View>
+);
+
+// Linha do acumulado: ano escolhido x anterior no mesmo periodo.
+const PeriodRow = ({ label, value, previousText, variation }) => (
+  <View style={styles.periodRow}>
+    <Text style={styles.periodLabel}>{label}</Text>
+    <View style={styles.periodValues}>
+      <Text style={styles.periodCurrent} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+        {value}
+      </Text>
+      <View style={styles.periodFooter}>
+        <Text style={styles.periodPrevious}>{previousText}</Text>
+        <VariationBadge variation={variation} />
+      </View>
+    </View>
+  </View>
 );
 
 const MetricRow = ({ label, value, detail, onPress }) => (
@@ -326,21 +371,76 @@ const InsightModal = ({ insight, onClose }) => (
   </Modal>
 );
 
+const getPhaseNote = (phase) => {
+  if (phase === 'current') {
+    return 'Mês em andamento: já conta o que ainda está agendado.';
+  }
+
+  if (phase === 'future') {
+    return 'Mês que ainda vai chegar: só o que já está agendado.';
+  }
+
+  return null;
+};
+
 const FinancaScreen = () => {
   const topPadding = useScreenTopPadding();
+  const initialYear = new Date().getFullYear();
+
+  // Dia a dia: agendamentos do mes atual e do proximo.
   const [appointments, setAppointments] = useState([]);
   const [referenceDate, setReferenceDate] = useState(new Date());
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
+  const [operationsError, setOperationsError] = useState('');
   const [selectedInsightKey, setSelectedInsightKey] = useState(null);
 
-  const loadFinanceSummary = useCallback(async ({ isRefresh = false } = {}) => {
-    if (!isRefresh) {
-      setLoading(true);
-    }
+  // Comparativo: resumo mensal do ano escolhido e do anterior (lBorD/api#76).
+  const [year, setYear] = useState(initialYear);
+  const [selectedMonthIndex, setSelectedMonthIndex] = useState(() => getDefaultMonthIndex(initialYear));
+  const [metricKey, setMetricKey] = useState('revenue');
+  const [summary, setSummary] = useState({ year: null, months: [], registeredClients: 0 });
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState('');
 
-    setErrorMessage('');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasLoadedRef = useRef(false);
+  const yearRef = useRef(initialYear);
+  // Trocar de ano rapido dispara varias leituras; so a ultima vale.
+  const summaryRequestRef = useRef(0);
+
+  const loadSummary = useCallback(async (targetYear) => {
+    const requestId = summaryRequestRef.current + 1;
+    summaryRequestRef.current = requestId;
+    setSummaryLoading(true);
+    setSummaryError('');
+
+    try {
+      const data = await fetchMonthlySummary(getSummaryRange(targetYear));
+
+      if (summaryRequestRef.current === requestId) {
+        setSummary({
+          year: targetYear,
+          months: Array.isArray(data?.months) ? data.months : [],
+          registeredClients: Number(data?.totals?.registeredClients || 0),
+        });
+      }
+    } catch (error) {
+      if (summaryRequestRef.current === requestId) {
+        console.error('Erro ao carregar comparativo do financeiro:', error.response?.data || error.message);
+
+        if (!isSessionExpiredError(error)) {
+          setSummaryError('Não foi possível carregar o comparativo.');
+        }
+      }
+    } finally {
+      if (summaryRequestRef.current === requestId) {
+        setSummaryLoading(false);
+      }
+    }
+  }, []);
+
+  const loadOperations = useCallback(async () => {
+    setOperationsError('');
 
     try {
       const today = new Date();
@@ -354,24 +454,74 @@ const FinancaScreen = () => {
       console.error('Erro ao carregar financeiro:', error.response?.data || error.message);
 
       if (!isSessionExpiredError(error)) {
-        setErrorMessage('Não foi possível carregar o financeiro.');
+        setOperationsError('Não foi possível carregar o dia a dia.');
       }
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
     }
   }, []);
 
+  const loadAll = useCallback(async ({ isRefresh = false } = {}) => {
+    if (!isRefresh && !hasLoadedRef.current) {
+      setLoading(true);
+    }
+
+    await Promise.all([loadOperations(), loadSummary(yearRef.current)]);
+
+    hasLoadedRef.current = true;
+    setLoading(false);
+    setRefreshing(false);
+  }, [loadOperations, loadSummary]);
+
   useFocusEffect(
     useCallback(() => {
-      loadFinanceSummary();
-    }, [loadFinanceSummary]),
+      loadAll();
+    }, [loadAll]),
   );
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    loadFinanceSummary({ isRefresh: true });
-  }, [loadFinanceSummary]);
+    loadAll({ isRefresh: true });
+  }, [loadAll]);
+
+  const maxYear = new Date().getFullYear() + 1;
+
+  const changeYear = (delta) => {
+    const nextYear = year + delta;
+
+    if (nextYear < MIN_YEAR || nextYear > maxYear) {
+      return;
+    }
+
+    yearRef.current = nextYear;
+    setYear(nextYear);
+    setSelectedMonthIndex(getDefaultMonthIndex(nextYear));
+    loadSummary(nextYear);
+  };
+
+  const entries = useMemo(() => buildYearComparison(
+    summary.year === year ? summary.months : [],
+    year,
+    new Date(),
+  ), [summary, year]);
+
+  const selectedEntry = entries[selectedMonthIndex];
+  const previousYear = year - 1;
+  const chartMetric = CHART_METRICS.find((metric) => metric.key === metricKey) || CHART_METRICS[0];
+  const formatChartValue = chartMetric.isCurrency ? formatCurrency : formatCount;
+  const hasSummary = summary.year === year;
+  const hasPreviousYearData = hasSummary && hasAnyMovement(entries, 'previous');
+  const yearToDateLastIndex = getYearToDateLastMonthIndex(year, new Date());
+  const yearToDateCurrent = sumPeriod(entries, 'current', yearToDateLastIndex);
+  const yearToDatePrevious = sumPeriod(entries, 'previous', yearToDateLastIndex);
+  const thisYear = new Date().getFullYear();
+  const isCurrentYear = year === thisYear;
+  // No ano atual o acumulado vai ate o mes de hoje, mesmo em dezembro.
+  const yearToDateLabel = isCurrentYear
+    ? `De janeiro a ${MONTH_LONG_LABELS[yearToDateLastIndex]}`
+    : `Ano inteiro${year > thisYear ? ' (previsto)' : ''}`;
+  const yearToDateShortLabel = `jan a ${MONTH_SHORT_LABELS[yearToDateLastIndex]}`;
+  const selectedMonthName = MONTH_LONG_LABELS[selectedMonthIndex];
+  const { current: selectedCurrent, previous: selectedPrevious } = selectedEntry;
+  const phaseNote = getPhaseNote(selectedEntry.phase);
 
   const {
     todayTotals,
@@ -385,7 +535,7 @@ const FinancaScreen = () => {
     currentMonthLabel,
     nextMonthLabel,
   } = useMemo(() => {
-    const validAppointments = appointments.filter(isValidFinanceAppointment);
+    const validItems = appointments.filter(isValidFinanceAppointment);
     const todayStart = startOfDay(referenceDate);
     const todayEnd = endOfDay(referenceDate);
     const currentMonthStart = startOfMonth(referenceDate);
@@ -394,11 +544,11 @@ const FinancaScreen = () => {
     const nextMonthStart = startOfMonth(nextMonthDate);
     const nextMonthEnd = endOfMonth(nextMonthDate);
 
-    const todayItems = validAppointments.filter((appointment) => isInRange(appointment, todayStart, todayEnd));
-    const currentMonthItems = validAppointments.filter((appointment) => (
+    const todayItems = validItems.filter((appointment) => isInRange(appointment, todayStart, todayEnd));
+    const currentMonthItems = validItems.filter((appointment) => (
       isInRange(appointment, currentMonthStart, currentMonthEnd)
     ));
-    const nextMonthItems = validAppointments.filter((appointment) => (
+    const nextMonthItems = validItems.filter((appointment) => (
       isInRange(appointment, nextMonthStart, nextMonthEnd)
     ));
 
@@ -406,11 +556,11 @@ const FinancaScreen = () => {
       todayTotals: sumFinancials(todayItems),
       currentMonthTotals: sumFinancials(currentMonthItems),
       nextMonthTotals: sumFinancials(nextMonthItems),
-      periodTotals: sumFinancials(validAppointments),
+      periodTotals: sumFinancials(validItems),
       todayAppointments: todayItems,
       currentMonthAppointments: currentMonthItems,
       nextMonthAppointments: nextMonthItems,
-      validAppointments,
+      validAppointments: validItems,
       currentMonthLabel: formatMonthLabel(referenceDate),
       nextMonthLabel: formatMonthLabel(nextMonthDate),
     };
@@ -481,81 +631,242 @@ const FinancaScreen = () => {
         />
       )}
     >
-      <Text style={styles.title}>Financeiro</Text>
+      <View style={styles.titleRow}>
+        <Text style={styles.title}>Financeiro</Text>
+        <View style={styles.yearSelector}>
+          <TouchableOpacity
+            style={styles.yearButton}
+            onPress={() => changeYear(-1)}
+            disabled={year <= MIN_YEAR}
+            accessibilityRole="button"
+            accessibilityLabel="Ano anterior"
+          >
+            <Ionicons name="chevron-back" size={18} color={year <= MIN_YEAR ? colors.lightGray : colors.primary} />
+          </TouchableOpacity>
+          <Text style={styles.yearText}>{year}</Text>
+          <TouchableOpacity
+            style={styles.yearButton}
+            onPress={() => changeYear(1)}
+            disabled={year >= maxYear}
+            accessibilityRole="button"
+            accessibilityLabel="Próximo ano"
+          >
+            <Ionicons name="chevron-forward" size={18} color={year >= maxYear ? colors.lightGray : colors.primary} />
+          </TouchableOpacity>
+        </View>
+      </View>
 
-      {errorMessage ? (
+      {summaryError ? (
         <View style={styles.errorCard}>
           <View style={styles.errorIcon}>
             <Ionicons name="alert-circle-outline" size={20} color={colors.error} />
           </View>
           <View style={styles.errorTextArea}>
             <Text style={styles.errorTitle}>Erro ao carregar</Text>
-            <Text style={styles.errorText}>{errorMessage}</Text>
+            <Text style={styles.errorText}>{summaryError}</Text>
           </View>
-          <TouchableOpacity style={styles.retryButton} onPress={() => loadFinanceSummary()}>
+          <TouchableOpacity style={styles.retryButton} onPress={() => loadSummary(year)}>
             <Text style={styles.retryButtonText}>Tentar</Text>
           </TouchableOpacity>
         </View>
       ) : null}
 
-      <SummaryCard
-        icon="today-outline"
-        label="Faturamento diário"
-        value={formatCurrency(todayTotals.total)}
-        detail={`${todayAppointments.length} agendamento(s) hoje`}
-        variant="primary"
-        onPress={() => setSelectedInsightKey('today')}
-      />
+      {hasSummary ? (
+        <>
+          <View style={styles.section}>
+            <View style={styles.sectionHeaderRow}>
+              <View style={styles.sectionTitleArea}>
+                <Text style={styles.sectionTitle}>{capitalize(selectedMonthName)} de {year}</Text>
+                <Text style={styles.sectionSubtitle}>comparado com {selectedMonthName} de {previousYear}</Text>
+              </View>
+              {summaryLoading ? <ActivityIndicator size="small" color={colors.primary} /> : null}
+            </View>
 
-      <View style={styles.summaryGrid}>
-        <SummaryCard
-          icon="calendar-outline"
-          label="Planejado do mês"
-          value={formatCurrency(currentMonthTotals.total)}
-          detail={currentMonthLabel}
-          onPress={() => setSelectedInsightKey('currentMonth')}
-        />
-        <SummaryCard
-          icon="calendar-number-outline"
-          label="Próximo mês"
-          value={formatCurrency(nextMonthTotals.total)}
-          detail={nextMonthLabel}
-          onPress={() => setSelectedInsightKey('nextMonth')}
-        />
-      </View>
+            <View style={styles.comparisonGrid}>
+              <ComparisonCell
+                label="Faturamento"
+                value={formatCurrency(selectedCurrent.revenue)}
+                previousText={`${previousYear}: ${formatCurrency(selectedPrevious.revenue)}`}
+                variation={calculateVariation(selectedCurrent.revenue, selectedPrevious.revenue)}
+              />
+              <ComparisonCell
+                label="Atendimentos"
+                value={formatCount(selectedCurrent.appointments)}
+                previousText={`${previousYear}: ${formatCount(selectedPrevious.appointments)}`}
+                variation={calculateVariation(selectedCurrent.appointments, selectedPrevious.appointments)}
+              />
+              <ComparisonCell
+                label="Ticket médio"
+                value={formatAverage(selectedCurrent.averageTicket, selectedCurrent.appointments)}
+                previousText={`${previousYear}: ${formatAverage(selectedPrevious.averageTicket, selectedPrevious.appointments)}`}
+                variation={calculateAverageVariation(
+                  selectedCurrent.averageTicket,
+                  selectedCurrent.appointments,
+                  selectedPrevious.averageTicket,
+                  selectedPrevious.appointments,
+                )}
+              />
+              <ComparisonCell
+                label="Clientes atendidas"
+                value={formatCount(selectedCurrent.clientsServed)}
+                previousText={`${previousYear}: ${formatCount(selectedPrevious.clientsServed)}`}
+                variation={calculateVariation(selectedCurrent.clientsServed, selectedPrevious.clientsServed)}
+              />
+            </View>
+
+            {selectedCurrent.canceled > 0 ? (
+              <Text style={styles.noteText}>
+                {selectedCurrent.canceled === 1
+                  ? '1 cancelamento no mês (fora do faturamento).'
+                  : `${selectedCurrent.canceled} cancelamentos no mês (fora do faturamento).`}
+              </Text>
+            ) : null}
+            {phaseNote ? <Text style={styles.noteText}>{phaseNote}</Text> : null}
+          </View>
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Mês a mês</Text>
+            <View style={styles.metricToggle} accessibilityRole="radiogroup">
+              {CHART_METRICS.map((metric) => {
+                const isActive = metric.key === metricKey;
+
+                return (
+                  <TouchableOpacity
+                    key={metric.key}
+                    style={[styles.metricToggleOption, isActive && styles.metricToggleOptionActive]}
+                    onPress={() => setMetricKey(metric.key)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isActive }}
+                  >
+                    <Text style={[styles.metricToggleText, isActive && styles.metricToggleTextActive]}>
+                      {metric.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            <MonthlyBarChart
+              entries={entries}
+              metric={chartMetric}
+              year={year}
+              selectedMonthIndex={selectedMonthIndex}
+              onSelectMonth={setSelectedMonthIndex}
+              formatValue={formatChartValue}
+            />
+
+            <Text style={styles.noteText}>Toque num mês para ver a comparação lá em cima.</Text>
+            {!hasPreviousYearData ? (
+              <Text style={styles.noteText}>Ainda não há atendimentos em {previousYear} para comparar.</Text>
+            ) : null}
+          </View>
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Acumulado do ano</Text>
+            <Text style={styles.sectionSubtitle}>
+              {yearToDateLabel}: {year} x {previousYear}
+            </Text>
+            <View style={styles.periodList}>
+              <PeriodRow
+                label="Faturamento"
+                value={formatCurrency(yearToDateCurrent.revenue)}
+                previousText={`${previousYear}: ${formatCurrency(yearToDatePrevious.revenue)}`}
+                variation={calculateVariation(yearToDateCurrent.revenue, yearToDatePrevious.revenue)}
+              />
+              <View style={styles.divider} />
+              <PeriodRow
+                label="Atendimentos"
+                value={formatCount(yearToDateCurrent.appointments)}
+                previousText={`${previousYear}: ${formatCount(yearToDatePrevious.appointments)}`}
+                variation={calculateVariation(yearToDateCurrent.appointments, yearToDatePrevious.appointments)}
+              />
+              <View style={styles.divider} />
+              <PeriodRow
+                label="Ticket médio"
+                value={formatAverage(yearToDateCurrent.averageTicket, yearToDateCurrent.appointments)}
+                previousText={`${previousYear}: ${formatAverage(yearToDatePrevious.averageTicket, yearToDatePrevious.appointments)}`}
+                variation={calculateAverageVariation(
+                  yearToDateCurrent.averageTicket,
+                  yearToDateCurrent.appointments,
+                  yearToDatePrevious.averageTicket,
+                  yearToDatePrevious.appointments,
+                )}
+              />
+            </View>
+            {isCurrentYear ? (
+              <Text style={styles.noteText}>
+                O mês atual ainda está em andamento: conta o que já está agendado.
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Clientes</Text>
+            <View style={styles.clientsGrid}>
+              <View style={styles.clientsCell}>
+                <Text style={styles.clientsValue}>{formatCount(summary.registeredClients)}</Text>
+                <Text style={styles.clientsLabel}>cadastradas</Text>
+              </View>
+              <View style={styles.clientsCell}>
+                <Text style={styles.clientsValue}>{formatCount(selectedCurrent.newClients)}</Text>
+                <Text style={styles.clientsLabel}>novas em {MONTH_SHORT_LABELS[selectedMonthIndex]}</Text>
+              </View>
+              <View style={styles.clientsCell}>
+                <Text style={styles.clientsValue}>{formatCount(selectedCurrent.clientsServed)}</Text>
+                <Text style={styles.clientsLabel}>atendidas em {MONTH_SHORT_LABELS[selectedMonthIndex]}</Text>
+              </View>
+            </View>
+            <PeriodRow
+              label={`Novas no ano (${yearToDateShortLabel})`}
+              value={formatCount(yearToDateCurrent.newClients)}
+              previousText={`${previousYear}: ${formatCount(yearToDatePrevious.newClients)}`}
+              variation={calculateVariation(yearToDateCurrent.newClients, yearToDatePrevious.newClients)}
+            />
+            <Text style={styles.noteText}>Nova = primeiro atendimento com você naquele mês.</Text>
+          </View>
+        </>
+      ) : (
+        <View style={[styles.section, styles.placeholderSection]}>
+          {summaryLoading ? <ActivityIndicator size="small" color={colors.primary} /> : null}
+          <Text style={styles.placeholderText}>
+            {summaryLoading
+              ? `Carregando ${year}...`
+              : 'O comparativo não carregou. Toque em "Tentar" no aviso acima.'}
+          </Text>
+        </View>
+      )}
 
       <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Hoje</Text>
+        <Text style={styles.sectionTitle}>Dia a dia</Text>
+        {operationsError ? (
+          <View style={styles.inlineError}>
+            <Text style={styles.inlineErrorText}>{operationsError}</Text>
+            <TouchableOpacity style={styles.retryButton} onPress={() => loadOperations()}>
+              <Text style={styles.retryButtonText}>Tentar</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
         <MetricRow
-          label="Faturamento diário"
+          label="Hoje"
           value={formatCurrency(todayTotals.total)}
           detail={`${todayAppointments.length} agendamento(s)`}
           onPress={() => setSelectedInsightKey('today')}
         />
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Este mês</Text>
+        <View style={styles.divider} />
         <MetricRow
-          label="Planejado"
+          label="Este mês"
           value={formatCurrency(currentMonthTotals.total)}
-          detail={`${currentMonthAppointments.length} agendamento(s)`}
+          detail={`${currentMonthAppointments.length} agendamento(s) · ${currentMonthLabel}`}
           onPress={() => setSelectedInsightKey('currentMonth')}
         />
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Próximo mês</Text>
+        <View style={styles.divider} />
         <MetricRow
-          label="Planejado"
+          label="Próximo mês"
           value={formatCurrency(nextMonthTotals.total)}
-          detail={`${nextMonthAppointments.length} agendamento(s)`}
+          detail={`${nextMonthAppointments.length} agendamento(s) · ${nextMonthLabel}`}
           onPress={() => setSelectedInsightKey('nextMonth')}
         />
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Recebimentos</Text>
+        <View style={styles.divider} />
         <MetricRow
           label="Sinais pagos"
           value={formatCurrency(periodTotals.deposit)}
@@ -600,11 +911,34 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.darkGray,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
   title: {
     fontSize: 28,
     fontWeight: 'bold',
     color: colors.text,
-    marginBottom: 18,
+  },
+  yearSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 999,
+    paddingHorizontal: 4,
+  },
+  yearButton: {
+    padding: 6,
+  },
+  yearText: {
+    minWidth: 44,
+    textAlign: 'center',
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
   },
   errorCard: {
     flexDirection: 'row',
@@ -638,6 +972,17 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: colors.darkGray,
   },
+  inlineErrorText: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.darkGray,
+  },
+  inlineError: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 10,
+  },
   retryButton: {
     borderWidth: 1,
     borderColor: colors.primary,
@@ -650,72 +995,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  summaryGrid: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 14,
-  },
-  summaryCard: {
-    flex: 1,
-    minHeight: 128,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 10,
-    position: 'relative',
-  },
-  summaryCardPrimary: {
-    minHeight: 138,
-    backgroundColor: colors.secondary,
-    borderColor: colors.secondary,
-  },
-  summaryIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(165, 133, 102, 0.12)',
-    marginBottom: 12,
-  },
-  summaryIconPrimary: {
-    backgroundColor: 'rgba(255, 255, 255, 0.16)',
-  },
-  summaryChevron: {
-    position: 'absolute',
-    top: 14,
-    right: 12,
-  },
-  summaryLabel: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: colors.darkGray,
-    textTransform: 'uppercase',
-  },
-  summaryLabelPrimary: {
-    color: 'rgba(255, 255, 255, 0.75)',
-  },
-  summaryValue: {
-    marginTop: 6,
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.text,
-  },
-  summaryValuePrimary: {
-    fontSize: 28,
-    color: colors.white,
-  },
-  summaryDetail: {
-    marginTop: 6,
-    fontSize: 12,
-    color: colors.darkGray,
-    textTransform: 'capitalize',
-  },
-  summaryDetailPrimary: {
-    color: 'rgba(255, 255, 255, 0.75)',
-  },
   section: {
     backgroundColor: colors.white,
     borderWidth: 1,
@@ -724,11 +1003,178 @@ const styles = StyleSheet.create({
     padding: 14,
     marginBottom: 12,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  sectionTitleArea: {
+    flex: 1,
+  },
   sectionTitle: {
     fontSize: 16,
     fontWeight: '800',
     color: colors.text,
+    marginBottom: 4,
+  },
+  sectionSubtitle: {
+    fontSize: 12,
+    color: colors.darkGray,
     marginBottom: 10,
+  },
+  comparisonGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginHorizontal: -4,
+  },
+  comparisonCell: {
+    width: '50%',
+    paddingHorizontal: 4,
+    paddingVertical: 8,
+  },
+  comparisonLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.darkGray,
+    textTransform: 'uppercase',
+  },
+  comparisonValue: {
+    marginTop: 4,
+    fontSize: 19,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  comparisonFooter: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 6,
+    rowGap: 3,
+    marginTop: 4,
+  },
+  comparisonPrevious: {
+    fontSize: 11,
+    color: colors.darkGray,
+  },
+  variationBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  variationText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  noteText: {
+    marginTop: 8,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.darkGray,
+  },
+  metricToggle: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    padding: 3,
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  metricToggleOption: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  metricToggleOptionActive: {
+    backgroundColor: colors.primary,
+  },
+  metricToggleText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  metricToggleTextActive: {
+    color: colors.white,
+  },
+  periodList: {
+    marginTop: 2,
+  },
+  periodRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 2,
+  },
+  periodLabel: {
+    flex: 1,
+    minWidth: 96,
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  periodValues: {
+    flexShrink: 1,
+    alignItems: 'flex-end',
+  },
+  periodFooter: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    columnGap: 6,
+    rowGap: 3,
+    marginTop: 2,
+  },
+  placeholderSection: {
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 24,
+  },
+  placeholderText: {
+    fontSize: 13,
+    color: colors.darkGray,
+    textAlign: 'center',
+  },
+  periodCurrent: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  periodPrevious: {
+    fontSize: 11,
+    color: colors.darkGray,
+  },
+  clientsGrid: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+    marginBottom: 12,
+  },
+  clientsCell: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    alignItems: 'center',
+  },
+  clientsValue: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  clientsLabel: {
+    marginTop: 2,
+    fontSize: 11,
+    color: colors.darkGray,
+    textAlign: 'center',
   },
   metricRow: {
     flexDirection: 'row',
@@ -753,7 +1199,6 @@ const styles = StyleSheet.create({
     marginTop: 3,
     fontSize: 12,
     color: colors.darkGray,
-    textTransform: 'capitalize',
   },
   metricValue: {
     flexShrink: 0,

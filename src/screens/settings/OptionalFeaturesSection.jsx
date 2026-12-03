@@ -25,6 +25,11 @@ const OPTIONAL_FEATURES = [
     title: 'Duração flexível',
     description: 'Ajustar o tempo de um atendimento sem mudar o serviço.',
   },
+  {
+    key: 'homeServiceEnabled',
+    title: 'Atendimento a domicílio',
+    description: 'Marcar no agendamento quando é na casa da cliente. A agenda mostra um carrinho.',
+  },
 ];
 
 // Com a duracao flexivel ligada, a dona escolhe como ajustar o tempo.
