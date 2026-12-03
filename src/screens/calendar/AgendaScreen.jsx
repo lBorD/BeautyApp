@@ -10,6 +10,7 @@ import {
   RefreshControl,
   ScrollView,
   SectionList,
+  StatusBar,
   StyleSheet,
   Switch,
   Text,
@@ -101,6 +102,8 @@ const ACTION_ANIMATION_DURATION = 180;
 const ACTION_POPOVER_MAX_WIDTH = 268;
 const ACTION_POPOVER_ESTIMATED_HEIGHT = 250;
 const ACTION_POPOVER_SCREEN_MARGIN = 16;
+// Folga entre os botoes do formulario e o teclado no Android (#149).
+const ANDROID_KEYBOARD_GAP = 12;
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -234,10 +237,52 @@ const AgendaScreen = () => {
     }
   }, []);
 
+  // No Android o `automaticallyAdjustKeyboardInsets` nao existe e, com a tela
+  // de ponta a ponta, a janela nao encolhe com o teclado: o formulario fica do
+  // mesmo tamanho e nao tem para onde rolar. Aqui o fim do formulario ganha um
+  // espaco do tamanho da parte que o teclado cobre, mais uma folga. Se a janela
+  // encolher, a conta da zero e nada muda.
+  const [androidKeyboardSpace, setAndroidKeyboardSpace] = useState(0);
+
+  const reserveAndroidKeyboardSpace = useCallback((event) => {
+    const scrollView = formScrollRef.current;
+    const keyboardScreenTop = event?.endCoordinates?.screenY;
+
+    if (!scrollView) {
+      setAndroidKeyboardSpace(0);
+      return;
+    }
+
+    if (typeof scrollView.measureInWindow !== 'function' || !Number.isFinite(keyboardScreenTop)) {
+      setAndroidKeyboardSpace(event?.endCoordinates?.height || 0);
+      return;
+    }
+
+    scrollView.measureInWindow((x, y, width, height) => {
+      // O topo do teclado vem medido da tela inteira, e o `measureInWindow`
+      // comeca abaixo da barra de status (visto no emulador: 54dp de diferenca).
+      const keyboardTop = keyboardScreenTop - (StatusBar.currentHeight || 0);
+      const covered = Math.ceil(y + height - keyboardTop);
+      setAndroidKeyboardSpace(covered > 0 ? covered + ANDROID_KEYBOARD_GAP : 0);
+    });
+  }, []);
+
   useEffect(() => {
-    const subscription = Keyboard.addListener('keyboardDidShow', keepNotesVisible);
-    return () => subscription.remove();
-  }, [keepNotesVisible]);
+    const showSubscription = Keyboard.addListener('keyboardDidShow', (event) => {
+      if (Platform.OS === 'android') {
+        reserveAndroidKeyboardSpace(event);
+      }
+      keepNotesVisible();
+    });
+    const hideSubscription = Platform.OS === 'android'
+      ? Keyboard.addListener('keyboardDidHide', () => setAndroidKeyboardSpace(0))
+      : null;
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription?.remove();
+    };
+  }, [keepNotesVisible, reserveAndroidKeyboardSpace]);
   // "Hoje" fica congelado na montagem para os rotulos nao mudarem sozinhos
   // se o app ficar aberto durante a virada do dia.
   const todayRef = useRef(startOfLocalDay(new Date()));
@@ -2227,7 +2272,10 @@ const AgendaScreen = () => {
             <ScrollView
               ref={formScrollRef}
               style={styles.modalScroll}
-              contentContainerStyle={styles.modalScrollContent}
+              contentContainerStyle={[
+                styles.modalScrollContent,
+                androidKeyboardSpace > 0 && { paddingBottom: androidKeyboardSpace },
+              ]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               automaticallyAdjustKeyboardInsets
