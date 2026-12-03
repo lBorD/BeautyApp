@@ -24,6 +24,7 @@ import {
 import { logout } from '../../services/sessionManager';
 import OptionalFeaturesSection from './OptionalFeaturesSection';
 import TeamSection from './TeamSection';
+import AuxiliariesSection from './AuxiliariesSection';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -260,6 +261,8 @@ const SettingsScreen = () => {
       {!isStaff && <OptionalFeaturesSection />}
 
       {!isStaff && <TeamSection />}
+
+      {!isStaff && <AuxiliariesSection />}
 
       <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
         <Text style={styles.logoutButtonText}>Logout</Text>

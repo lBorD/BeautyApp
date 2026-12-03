@@ -24,6 +24,10 @@ const EMPTY_MONTH = Object.freeze({
   clientsServed: 0,
   newClients: 0,
   deposits: 0,
+  // Repasses das auxiliares (api#51): so o que nao e dinheiro da dona.
+  payouts: 0,
+  ownerRevenue: 0,
+  payoutsByProfessional: [],
 });
 
 const roundCurrency = (value = 0) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;

@@ -8,8 +8,14 @@ export const MAX_SERVICES_PER_APPOINTMENT = 20;
 
 const isSameService = (first, second) => Number(first) === Number(second);
 
-export const countServiceOccurrences = (serviceIds = [], serviceId) => serviceIds
-  .filter((id) => isSameService(id, serviceId)).length;
+// As funcoes abaixo aceitam a lista de ids ou a de itens
+// `{ serviceId, professionalId, payoutAmount }` das auxiliares (#122).
+const getEntryServiceId = (entry) => (
+  entry !== null && typeof entry === 'object' ? entry.serviceId : entry
+);
+
+export const countServiceOccurrences = (entries = [], serviceId) => entries
+  .filter((entry) => isSameService(getEntryServiceId(entry), serviceId)).length;
 
 export const canAddServiceOccurrence = (serviceIds = []) => (
   serviceIds.length < MAX_SERVICES_PER_APPOINTMENT
@@ -17,42 +23,42 @@ export const canAddServiceOccurrence = (serviceIds = []) => (
 
 // Mais uma: entra logo depois da ultima ocorrencia do mesmo servico, para o
 // resumo e o nome agrupado ficarem estaveis. Servico novo vai para o fim.
-export const addServiceOccurrence = (serviceIds = [], serviceId) => {
-  if (!canAddServiceOccurrence(serviceIds)) {
-    return serviceIds;
-  }
-
+const findLastIndex = (entries, serviceId) => {
   let lastIndex = -1;
-  serviceIds.forEach((id, index) => {
-    if (isSameService(id, serviceId)) {
+  entries.forEach((entry, index) => {
+    if (isSameService(getEntryServiceId(entry), serviceId)) {
       lastIndex = index;
     }
   });
+  return lastIndex;
+};
 
-  if (lastIndex === -1) {
-    return [...serviceIds, serviceId];
+export const addServiceOccurrence = (entries = [], serviceId, newEntry = serviceId) => {
+  if (!canAddServiceOccurrence(entries)) {
+    return entries;
   }
 
-  return [...serviceIds.slice(0, lastIndex + 1), serviceId, ...serviceIds.slice(lastIndex + 1)];
+  const lastIndex = findLastIndex(entries, serviceId);
+
+  if (lastIndex === -1) {
+    return [...entries, newEntry];
+  }
+
+  return [...entries.slice(0, lastIndex + 1), newEntry, ...entries.slice(lastIndex + 1)];
 };
 
 // Uma a menos: sai a ultima ocorrencia. A API faz o mesmo pareamento, entao a
 // primeira fica com o preco combinado.
-export const removeServiceOccurrence = (serviceIds = [], serviceId) => {
-  let lastIndex = -1;
-  serviceIds.forEach((id, index) => {
-    if (isSameService(id, serviceId)) {
-      lastIndex = index;
-    }
-  });
+export const removeServiceOccurrence = (entries = [], serviceId) => {
+  const lastIndex = findLastIndex(entries, serviceId);
 
   return lastIndex === -1
-    ? serviceIds
-    : [...serviceIds.slice(0, lastIndex), ...serviceIds.slice(lastIndex + 1)];
+    ? entries
+    : [...entries.slice(0, lastIndex), ...entries.slice(lastIndex + 1)];
 };
 
-export const removeAllServiceOccurrences = (serviceIds = [], serviceId) => serviceIds
-  .filter((id) => !isSameService(id, serviceId));
+export const removeAllServiceOccurrences = (entries = [], serviceId) => entries
+  .filter((entry) => !isSameService(getEntryServiceId(entry), serviceId));
 
 // Uma linha por servico para a lista "No atendimento", na ordem em que o
 // servico apareceu, com a quantidade e a soma de preco e duracao. A soma vem
@@ -97,3 +103,59 @@ export const formatServiceNames = (names = []) => {
     .map(([name, count]) => (count > 1 ? `${count}x ${name}` : name))
     .join(' + ');
 };
+
+// Auxiliares (#122, par da api#51). Cada ocorrencia tem quem faz:
+// `professionalId = null` e a dona, sem repasse. O formulario guarda
+// `serviceIds` e `serviceAssignments` alinhados pelo indice.
+export const newServiceItem = (serviceId) => ({ serviceId, professionalId: null, payoutAmount: null });
+
+export const buildServiceItems = (serviceIds = [], assignments = []) => serviceIds.map((serviceId, index) => {
+  const professionalId = assignments[index]?.professionalId ?? null;
+
+  return {
+    serviceId,
+    professionalId,
+    payoutAmount: professionalId ? (assignments[index]?.payoutAmount ?? null) : null,
+  };
+});
+
+export const splitServiceItems = (items = []) => ({
+  serviceIds: items.map((item) => item.serviceId),
+  serviceAssignments: items.map(({ professionalId, payoutAmount }) => ({ professionalId, payoutAmount })),
+});
+
+// Como o atendimento salvo chega ao formulario: o repasse volta como numero.
+export const getAssignmentsFromServices = (services = []) => services.map((service) => {
+  const professionalId = service.professionalId ?? null;
+  const payout = service.payoutAmount;
+
+  return {
+    professionalId,
+    payoutAmount: professionalId && payout !== null && payout !== undefined ? Number(payout) : null,
+  };
+});
+
+// A sugestao e o ultimo repasse usado com aquela auxiliar naquele procedimento
+// (decisao de 2026-12-03). Sem historico, ela digita.
+export const getSuggestedPayout = (professional, serviceId) => {
+  const value = professional?.lastPayouts?.[String(serviceId)];
+  return value === null || value === undefined ? null : Number(value);
+};
+
+// O formato que a API le: so `services`, porque `serviceIds` junto faria
+// a API ignorar quem faz cada procedimento.
+export const buildServicesPayload = (items = []) => items.map(({ serviceId, professionalId, payoutAmount }) => ({
+  serviceId,
+  professionalId: professionalId ?? null,
+  payoutAmount: professionalId ? payoutAmount : null,
+}));
+
+export const calculatePayoutTotal = (items = []) => items.reduce(
+  (cents, item) => cents + (item.professionalId ? Math.round(Number(item.payoutAmount || 0) * 100) : 0),
+  0,
+) / 100;
+
+// Primeira ocorrencia com auxiliar e sem repasse: a API recusaria.
+export const findMissingPayoutIndex = (items = []) => items.findIndex((item) => (
+  item.professionalId && (item.payoutAmount === null || item.payoutAmount === undefined)
+));

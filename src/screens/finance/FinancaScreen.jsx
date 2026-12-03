@@ -722,6 +722,32 @@ const FinancaScreen = () => {
               </Text>
             ) : null}
             {phaseNote ? <Text style={styles.noteText}>{phaseNote}</Text> : null}
+
+            {/* Auxiliares (#122): o repasse nao e dinheiro da dona. So aparece
+                no mes que teve auxiliar; sem isso o card fica como antes. */}
+            {selectedCurrent.payouts > 0 ? (
+              <View style={styles.payoutBox}>
+                <View style={styles.payoutLine}>
+                  <Text style={styles.payoutLabel}>Repasses às auxiliares</Text>
+                  <Text style={styles.payoutValue}>{formatCurrency(selectedCurrent.payouts)}</Text>
+                </View>
+                <View style={styles.payoutLine}>
+                  <Text style={[styles.payoutLabel, styles.payoutStrong]}>Fica com você</Text>
+                  <Text style={[styles.payoutValue, styles.payoutStrong]}>
+                    {formatCurrency(selectedCurrent.ownerRevenue)}
+                  </Text>
+                </View>
+                <Text style={styles.payoutListTitle}>Cada auxiliar tem a receber</Text>
+                {selectedCurrent.payoutsByProfessional.map((item) => (
+                  <View key={item.professionalId} style={styles.payoutLine}>
+                    <Text style={styles.payoutLabel}>
+                      {item.name || 'Auxiliar'} · {item.services} {item.services === 1 ? 'procedimento' : 'procedimentos'}
+                    </Text>
+                    <Text style={styles.payoutValue}>{formatCurrency(item.amount)}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.section}>
@@ -1069,6 +1095,39 @@ const styles = StyleSheet.create({
   variationText: {
     fontSize: 11,
     fontWeight: '800',
+  },
+  payoutBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: 'rgba(165, 133, 102, 0.1)',
+    gap: 6,
+  },
+  payoutLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  payoutLabel: {
+    flexShrink: 1,
+    fontSize: 13,
+    color: colors.text,
+  },
+  payoutValue: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  payoutStrong: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  payoutListTitle: {
+    marginTop: 6,
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.darkGray,
   },
   noteText: {
     marginTop: 8,
