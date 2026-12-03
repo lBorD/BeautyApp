@@ -4,11 +4,13 @@ import {
   Alert,
   Animated,
   BackHandler,
+  Keyboard,
   LayoutAnimation,
   Platform,
   RefreshControl,
   ScrollView,
   SectionList,
+  StatusBar,
   StyleSheet,
   Switch,
   Text,
@@ -100,6 +102,8 @@ const ACTION_ANIMATION_DURATION = 180;
 const ACTION_POPOVER_MAX_WIDTH = 268;
 const ACTION_POPOVER_ESTIMATED_HEIGHT = 250;
 const ACTION_POPOVER_SCREEN_MARGIN = 16;
+// Folga entre os botoes do formulario e o teclado no Android (#149).
+const ANDROID_KEYBOARD_GAP = 12;
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -220,6 +224,65 @@ const AgendaScreen = () => {
   const topPadding = useScreenTopPadding();
   const screenRef = useRef(null);
   const actionButtonRefs = useRef({});
+  const formScrollRef = useRef(null);
+  const notesFocusedRef = useRef(false);
+
+  // Observacoes e o ultimo campo do formulario (#149). Enquanto ela digita ali,
+  // o formulario fica rolado ate o fim: o campo e os botoes ficam logo acima do
+  // teclado, inclusive quando o texto ganha linha nova. O ajuste nativo do iOS
+  // so mira o cursor quando o teclado abre, e a segunda linha ja caia atras dele.
+  const keepNotesVisible = useCallback(() => {
+    if (notesFocusedRef.current) {
+      formScrollRef.current?.scrollToEnd({ animated: true });
+    }
+  }, []);
+
+  // No Android o `automaticallyAdjustKeyboardInsets` nao existe e, com a tela
+  // de ponta a ponta, a janela nao encolhe com o teclado: o formulario fica do
+  // mesmo tamanho e nao tem para onde rolar. Aqui o fim do formulario ganha um
+  // espaco do tamanho da parte que o teclado cobre, mais uma folga. Se a janela
+  // encolher, a conta da zero e nada muda.
+  const [androidKeyboardSpace, setAndroidKeyboardSpace] = useState(0);
+
+  const reserveAndroidKeyboardSpace = useCallback((event) => {
+    const scrollView = formScrollRef.current;
+    const keyboardScreenTop = event?.endCoordinates?.screenY;
+
+    if (!scrollView) {
+      setAndroidKeyboardSpace(0);
+      return;
+    }
+
+    if (typeof scrollView.measureInWindow !== 'function' || !Number.isFinite(keyboardScreenTop)) {
+      setAndroidKeyboardSpace(event?.endCoordinates?.height || 0);
+      return;
+    }
+
+    scrollView.measureInWindow((x, y, width, height) => {
+      // O topo do teclado vem medido da tela inteira, e o `measureInWindow`
+      // comeca abaixo da barra de status (visto no emulador: 54dp de diferenca).
+      const keyboardTop = keyboardScreenTop - (StatusBar.currentHeight || 0);
+      const covered = Math.ceil(y + height - keyboardTop);
+      setAndroidKeyboardSpace(covered > 0 ? covered + ANDROID_KEYBOARD_GAP : 0);
+    });
+  }, []);
+
+  useEffect(() => {
+    const showSubscription = Keyboard.addListener('keyboardDidShow', (event) => {
+      if (Platform.OS === 'android') {
+        reserveAndroidKeyboardSpace(event);
+      }
+      keepNotesVisible();
+    });
+    const hideSubscription = Platform.OS === 'android'
+      ? Keyboard.addListener('keyboardDidHide', () => setAndroidKeyboardSpace(0))
+      : null;
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription?.remove();
+    };
+  }, [keepNotesVisible, reserveAndroidKeyboardSpace]);
   // "Hoje" fica congelado na montagem para os rotulos nao mudarem sozinhos
   // se o app ficar aberto durante a virada do dia.
   const todayRef = useRef(startOfLocalDay(new Date()));
@@ -1038,6 +1101,7 @@ const AgendaScreen = () => {
   };
 
   const closeModal = React.useCallback(() => {
+    notesFocusedRef.current = false;
     setModalVisible(false);
     setShowStartPicker(false);
     setStartPickerMode('date');
@@ -2206,10 +2270,16 @@ const AgendaScreen = () => {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { paddingTop: 14 + insets.top, paddingBottom: 14 + bottomInset }]}>
             <ScrollView
+              ref={formScrollRef}
               style={styles.modalScroll}
-              contentContainerStyle={styles.modalScrollContent}
+              contentContainerStyle={[
+                styles.modalScrollContent,
+                androidKeyboardSpace > 0 && { paddingBottom: androidKeyboardSpace },
+              ]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+              onContentSizeChange={keepNotesVisible}
             >
               <Text style={styles.modalTitle}>{isEditing ? 'Editar agendamento' : 'Novo agendamento'}</Text>
 
@@ -2485,6 +2555,13 @@ const AgendaScreen = () => {
                 multiline
                 value={form.notes}
                 onChangeText={(value) => setForm((prev) => ({ ...prev, notes: value }))}
+                onFocus={() => {
+                  notesFocusedRef.current = true;
+                  keepNotesVisible();
+                }}
+                onBlur={() => {
+                  notesFocusedRef.current = false;
+                }}
               />
 
               <View style={styles.modalButtonsRow}>
@@ -3353,8 +3430,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     color: colors.text,
   },
+  // Com teto de altura, texto longo rola dentro do campo e o cursor nao some
+  // atras do teclado (#149).
   notesInput: {
     minHeight: 64,
+    maxHeight: 160,
     textAlignVertical: 'top',
   },
   helperText: {
