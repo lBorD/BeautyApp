@@ -4,6 +4,7 @@ import {
   Alert,
   Animated,
   BackHandler,
+  Keyboard,
   LayoutAnimation,
   Platform,
   RefreshControl,
@@ -220,6 +221,23 @@ const AgendaScreen = () => {
   const topPadding = useScreenTopPadding();
   const screenRef = useRef(null);
   const actionButtonRefs = useRef({});
+  const formScrollRef = useRef(null);
+  const notesFocusedRef = useRef(false);
+
+  // Observacoes e o ultimo campo do formulario (#149). Enquanto ela digita ali,
+  // o formulario fica rolado ate o fim: o campo e os botoes ficam logo acima do
+  // teclado, inclusive quando o texto ganha linha nova. O ajuste nativo do iOS
+  // so mira o cursor quando o teclado abre, e a segunda linha ja caia atras dele.
+  const keepNotesVisible = useCallback(() => {
+    if (notesFocusedRef.current) {
+      formScrollRef.current?.scrollToEnd({ animated: true });
+    }
+  }, []);
+
+  useEffect(() => {
+    const subscription = Keyboard.addListener('keyboardDidShow', keepNotesVisible);
+    return () => subscription.remove();
+  }, [keepNotesVisible]);
   // "Hoje" fica congelado na montagem para os rotulos nao mudarem sozinhos
   // se o app ficar aberto durante a virada do dia.
   const todayRef = useRef(startOfLocalDay(new Date()));
@@ -1038,6 +1056,7 @@ const AgendaScreen = () => {
   };
 
   const closeModal = React.useCallback(() => {
+    notesFocusedRef.current = false;
     setModalVisible(false);
     setShowStartPicker(false);
     setStartPickerMode('date');
@@ -2206,10 +2225,13 @@ const AgendaScreen = () => {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { paddingTop: 14 + insets.top, paddingBottom: 14 + bottomInset }]}>
             <ScrollView
+              ref={formScrollRef}
               style={styles.modalScroll}
               contentContainerStyle={styles.modalScrollContent}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+              onContentSizeChange={keepNotesVisible}
             >
               <Text style={styles.modalTitle}>{isEditing ? 'Editar agendamento' : 'Novo agendamento'}</Text>
 
@@ -2485,6 +2507,13 @@ const AgendaScreen = () => {
                 multiline
                 value={form.notes}
                 onChangeText={(value) => setForm((prev) => ({ ...prev, notes: value }))}
+                onFocus={() => {
+                  notesFocusedRef.current = true;
+                  keepNotesVisible();
+                }}
+                onBlur={() => {
+                  notesFocusedRef.current = false;
+                }}
               />
 
               <View style={styles.modalButtonsRow}>
@@ -3353,8 +3382,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     color: colors.text,
   },
+  // Com teto de altura, texto longo rola dentro do campo e o cursor nao some
+  // atras do teclado (#149).
   notesInput: {
     minHeight: 64,
+    maxHeight: 160,
     textAlignVertical: 'top',
   },
   helperText: {
