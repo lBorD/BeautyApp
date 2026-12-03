@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import colors from '../../constants/colors';
 import useScreenTopPadding from '../../hooks/useScreenTopPadding';
 import { isSessionExpiredError } from '../../services/sessionManager';
@@ -387,6 +388,9 @@ const MonthPickerModal = ({
   onClose,
 }) => {
   const today = new Date();
+  // A ultima linha (Out/Nov/Dez) nao pode ficar na zona da barra de inicio do
+  // iPhone, onde o toque disputa com o gesto de sair do app.
+  const insets = useSafeAreaInsets();
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -398,7 +402,7 @@ const MonthPickerModal = ({
           accessibilityRole="button"
           accessibilityLabel="Fechar seletor de mês"
         />
-        <View style={styles.modalContent}>
+        <View style={[styles.modalContent, { paddingBottom: Math.max(24, insets.bottom + 12) }]}>
           <View style={styles.modalHeader}>
             <View style={styles.modalTitleArea}>
               <Text style={styles.modalTitle}>Escolha o mês</Text>
