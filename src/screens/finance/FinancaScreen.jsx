@@ -13,6 +13,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import colors from '../../constants/colors';
+import useAccountSettings from '../../hooks/useAccountSettings';
 import useScreenTopPadding from '../../hooks/useScreenTopPadding';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import { listAppointments } from '../../services/private/appointmentAPI';
@@ -491,9 +492,9 @@ const InfoRow = ({ label, value, detail }) => (
 );
 
 // "Faturado ate aqui" do mes de hoje (#150): quanto ja entrou e quanto ainda
-// falta ate o fim do mes. Fica acima da barra de periodo porque vale sempre
-// para o mes atual, seja qual for o mes escolhido nas setas.
-const MonthProgressCard = ({ progress, referenceDate, hasError, onRetry }) => {
+// falta ate o fim do mes. E um complemento, entao fica depois do Dia a dia e
+// pode ser desligado em Configuracoes > Recursos opcionais.
+const MonthProgressCard = ({ progress, referenceDate }) => {
   const monthName = MONTH_LONG_LABELS[referenceDate.getMonth()];
   const lastDayText = formatAppointmentDate(endOfMonth(referenceDate));
   const hasAppointments = progress.doneCount + progress.upcomingCount > 0;
@@ -513,54 +514,43 @@ const MonthProgressCard = ({ progress, referenceDate, hasError, onRetry }) => {
         {capitalize(monthName)}, até hoje às {formatAppointmentTime(referenceDate)}
       </Text>
 
-      {hasError ? (
-        <View style={styles.inlineError}>
-          <Text style={styles.inlineErrorText}>Não foi possível carregar os atendimentos do mês.</Text>
-          <TouchableOpacity style={styles.retryButton} onPress={onRetry}>
-            <Text style={styles.retryButtonText}>Tentar</Text>
-          </TouchableOpacity>
-        </View>
-      ) : (
+      <Text style={styles.progressValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
+        {formatCurrency(progress.done)}
+      </Text>
+      <Text style={styles.progressDetail}>{doneText}</Text>
+
+      {hasAppointments ? (
         <>
-          <Text style={styles.progressValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-            {formatCurrency(progress.done)}
-          </Text>
-          <Text style={styles.progressDetail}>{doneText}</Text>
+          <View
+            style={styles.progressTrack}
+            accessibilityRole="progressbar"
+            accessibilityLabel={`Faturado até aqui: ${progress.percent}% do previsto para ${monthName}`}
+            accessibilityValue={{ min: 0, max: 100, now: progress.percent }}
+          >
+            <View style={[styles.progressFill, { width: `${fillPercent}%` }]} />
+          </View>
+          <Text style={styles.progressPercent}>{progress.percent}% do previsto para {monthName}</Text>
 
-          {hasAppointments ? (
-            <>
-              <View
-                style={styles.progressTrack}
-                accessibilityRole="progressbar"
-                accessibilityLabel={`Faturado até aqui: ${progress.percent}% do previsto para ${monthName}`}
-                accessibilityValue={{ min: 0, max: 100, now: progress.percent }}
-              >
-                <View style={[styles.progressFill, { width: `${fillPercent}%` }]} />
-              </View>
-              <Text style={styles.progressPercent}>{progress.percent}% do previsto para {monthName}</Text>
-
-              <View style={styles.divider} />
-              <InfoRow
-                label="Falta no mês"
-                value={formatCurrency(progress.upcoming)}
-                detail={upcomingText}
-              />
-              <View style={styles.divider} />
-              <InfoRow
-                label="Previsto no mês"
-                value={formatCurrency(progress.expected)}
-                detail="O que já foi feito + o que falta"
-              />
-              {progress.upcomingDeposit > 0 ? (
-                <Text style={styles.noteText}>
-                  Do que falta, {formatCurrency(progress.upcomingDeposit)} já entrou de sinal.
-                </Text>
-              ) : null}
-            </>
-          ) : (
-            <Text style={styles.noteText}>Nenhum atendimento agendado em {monthName} ainda.</Text>
-          )}
+          <View style={styles.divider} />
+          <InfoRow
+            label="Falta no mês"
+            value={formatCurrency(progress.upcoming)}
+            detail={upcomingText}
+          />
+          <View style={styles.divider} />
+          <InfoRow
+            label="Previsto no mês"
+            value={formatCurrency(progress.expected)}
+            detail="O que já foi feito + o que falta"
+          />
+          {progress.upcomingDeposit > 0 ? (
+            <Text style={styles.noteText}>
+              Do que falta, {formatCurrency(progress.upcomingDeposit)} já entrou de sinal.
+            </Text>
+          ) : null}
         </>
+      ) : (
+        <Text style={styles.noteText}>Nenhum atendimento agendado em {monthName} ainda.</Text>
       )}
     </View>
   );
@@ -580,6 +570,7 @@ const getPhaseNote = (phase) => {
 
 const FinancaScreen = () => {
   const topPadding = useScreenTopPadding();
+  const accountSettings = useAccountSettings();
   const initialYear = new Date().getFullYear();
 
   // Dia a dia: agendamentos do mes atual e do proximo.
@@ -866,13 +857,6 @@ const FinancaScreen = () => {
     >
       <Text style={styles.title}>Financeiro</Text>
 
-      <MonthProgressCard
-        progress={monthProgress}
-        referenceDate={referenceDate}
-        hasError={Boolean(operationsError)}
-        onRetry={() => loadOperations()}
-      />
-
       {/* Um lugar so para escolher o periodo (#150): setas para andar mes a mes
           e o nome do mes abre a lista. Fica fora do card para nao sumir
           enquanto o ano novo carrega. */}
@@ -1134,6 +1118,12 @@ const FinancaScreen = () => {
           onPress={() => setSelectedInsightKey('receivables')}
         />
       </View>
+
+      {/* Sem os agendamentos do mes nao ha o que mostrar: o erro e o "Tentar"
+          ficam so no Dia a dia, logo acima. */}
+      {accountSettings.monthProgressEnabled && !operationsError ? (
+        <MonthProgressCard progress={monthProgress} referenceDate={referenceDate} />
+      ) : null}
 
       <InsightModal
         insight={selectedInsight}
@@ -1409,7 +1399,7 @@ const styles = StyleSheet.create({
     color: colors.darkGray,
   },
   progressValue: {
-    fontSize: 30,
+    fontSize: 24,
     fontWeight: '800',
     color: colors.text,
   },

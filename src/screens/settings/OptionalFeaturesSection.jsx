@@ -30,6 +30,11 @@ const OPTIONAL_FEATURES = [
     title: 'Atendimento a domicílio',
     description: 'Marcar no agendamento quando é na casa da cliente. A agenda mostra um carrinho.',
   },
+  {
+    key: 'monthProgressEnabled',
+    title: 'Faturado até aqui',
+    description: 'Mostrar no Financeiro quanto já foi feito no mês e quanto ainda falta.',
+  },
 ];
 
 // Com a duracao flexivel ligada, a dona escolhe como ajustar o tempo.
