@@ -577,6 +577,9 @@ const FinancaScreen = () => {
   const [appointments, setAppointments] = useState([]);
   const [referenceDate, setReferenceDate] = useState(new Date());
   const [operationsError, setOperationsError] = useState('');
+  // So vira true quando a lista chegou: antes disso o "Faturado ate aqui" nao
+  // tem o que mostrar e um R$ 0,00 seria falso.
+  const [operationsLoaded, setOperationsLoaded] = useState(false);
   const [selectedInsightKey, setSelectedInsightKey] = useState(null);
 
   // Comparativo: resumo mensal do ano escolhido e do anterior (lBorD/api#76).
@@ -639,6 +642,7 @@ const FinancaScreen = () => {
 
       setReferenceDate(today);
       setAppointments(Array.isArray(data) ? data : []);
+      setOperationsLoaded(true);
     } catch (error) {
       console.error('Erro ao carregar financeiro:', error.response?.data || error.message);
 
@@ -1120,8 +1124,9 @@ const FinancaScreen = () => {
       </View>
 
       {/* Sem os agendamentos do mes nao ha o que mostrar: o erro e o "Tentar"
-          ficam so no Dia a dia, logo acima. */}
-      {accountSettings.monthProgressEnabled && !operationsError ? (
+          ficam so no Dia a dia, logo acima. Enquanto o "Tentar" carrega depois
+          de uma falha, o card continua escondido. */}
+      {accountSettings.monthProgressEnabled && operationsLoaded && !operationsError ? (
         <MonthProgressCard progress={monthProgress} referenceDate={referenceDate} />
       ) : null}
 
