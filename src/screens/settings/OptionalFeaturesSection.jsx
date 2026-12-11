@@ -14,26 +14,44 @@ import useAccountSettings from '../../hooks/useAccountSettings';
 import { changeAccountSetting, refreshAccountSettings } from '../../services/accountSettings';
 import { isSessionExpiredError } from '../../services/sessionManager';
 
-const OPTIONAL_FEATURES = [
+// Um grupo por tela (#150): a dona acha o recurso pela tela onde ele aparece.
+// O icone e o mesmo da aba.
+const FEATURE_GROUPS = [
   {
-    key: 'discountEnabled',
-    title: 'Desconto',
-    description: 'Aplicar desconto em R$ ou % ao agendar.',
+    key: 'agenda',
+    title: 'Agenda',
+    icon: 'calendar',
+    hint: 'Vale também para quem agenda com você.',
+    features: [
+      {
+        key: 'discountEnabled',
+        title: 'Desconto',
+        description: 'Aplicar desconto em R$ ou % ao agendar.',
+      },
+      {
+        key: 'flexibleDurationEnabled',
+        title: 'Duração flexível',
+        description: 'Ajustar o tempo de um atendimento sem mudar o serviço.',
+      },
+      {
+        key: 'homeServiceEnabled',
+        title: 'Atendimento a domicílio',
+        description: 'Marcar no agendamento quando é na casa da cliente. A agenda mostra um carrinho.',
+      },
+    ],
   },
   {
-    key: 'flexibleDurationEnabled',
-    title: 'Duração flexível',
-    description: 'Ajustar o tempo de um atendimento sem mudar o serviço.',
-  },
-  {
-    key: 'homeServiceEnabled',
-    title: 'Atendimento a domicílio',
-    description: 'Marcar no agendamento quando é na casa da cliente. A agenda mostra um carrinho.',
-  },
-  {
-    key: 'monthProgressEnabled',
-    title: 'Faturado até aqui',
-    description: 'Mostrar no Financeiro quanto já foi feito no mês e quanto ainda falta.',
+    key: 'finance',
+    title: 'Financeiro',
+    icon: 'cash',
+    hint: 'Só você vê o Financeiro.',
+    features: [
+      {
+        key: 'monthProgressEnabled',
+        title: 'Faturado até aqui',
+        description: 'Mostrar quanto já foi feito no mês e quanto ainda falta.',
+      },
+    ],
   },
 ];
 
@@ -100,59 +118,69 @@ const OptionalFeaturesSection = () => {
       </View>
 
       <Text style={styles.helperText}>
-        Ligue só o que você usa no dia a dia. Vale também para quem agenda com você.
+        Ligue só o que você usa no dia a dia.
       </Text>
 
-      {OPTIONAL_FEATURES.map((feature) => (
-        <React.Fragment key={feature.key}>
-          <View style={styles.featureRow}>
-            <View style={styles.featureText}>
-              <Text style={styles.featureTitle}>{feature.title}</Text>
-              <Text style={styles.featureDescription}>{feature.description}</Text>
-            </View>
-            <Switch
-              value={settings[feature.key]}
-              onValueChange={(value) => handleToggle(feature.key, value)}
-              disabled={savingKey !== null}
-              trackColor={{ false: colors.lightGray, true: colors.primary }}
-              thumbColor={colors.white}
-              ios_backgroundColor={colors.lightGray}
-              accessibilityLabel={feature.title}
-              accessibilityHint={feature.description}
-            />
+      {FEATURE_GROUPS.map((group) => (
+        <View key={group.key} style={styles.group}>
+          <View style={styles.groupHeader} accessibilityRole="header">
+            <Ionicons name={group.icon} size={16} color={colors.primary} />
+            <Text style={styles.groupTitle}>{group.title}</Text>
           </View>
+          <Text style={styles.groupHint}>{group.hint}</Text>
 
-          {feature.key === 'flexibleDurationEnabled' && settings.flexibleDurationEnabled && (
-            <View style={styles.choiceBlock}>
-              <Text style={styles.choiceLabel}>Como ajustar o tempo</Text>
-              <View style={styles.choiceToggle} accessibilityRole="radiogroup">
-                {DURATION_INPUT_OPTIONS.map((option) => {
-                  const isActive = settings.durationRulerEnabled === option.rulerEnabled;
-
-                  return (
-                    <TouchableOpacity
-                      key={option.label}
-                      style={[styles.choiceOption, isActive && styles.choiceOptionActive]}
-                      onPress={() => {
-                        if (!isActive) {
-                          handleToggle('durationRulerEnabled', option.rulerEnabled);
-                        }
-                      }}
-                      disabled={savingKey !== null}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: isActive, disabled: savingKey !== null }}
-                      accessibilityLabel={option.label}
-                    >
-                      <Text style={[styles.choiceOptionText, isActive && styles.choiceOptionTextActive]}>
-                        {option.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+          {group.features.map((feature) => (
+            <React.Fragment key={feature.key}>
+              <View style={styles.featureRow}>
+                <View style={styles.featureText}>
+                  <Text style={styles.featureTitle}>{feature.title}</Text>
+                  <Text style={styles.featureDescription}>{feature.description}</Text>
+                </View>
+                <Switch
+                  value={settings[feature.key]}
+                  onValueChange={(value) => handleToggle(feature.key, value)}
+                  disabled={savingKey !== null}
+                  trackColor={{ false: colors.lightGray, true: colors.primary }}
+                  thumbColor={colors.white}
+                  ios_backgroundColor={colors.lightGray}
+                  accessibilityLabel={`${feature.title}, ${group.title}`}
+                  accessibilityHint={feature.description}
+                />
               </View>
-            </View>
-          )}
-        </React.Fragment>
+
+              {feature.key === 'flexibleDurationEnabled' && settings.flexibleDurationEnabled && (
+                <View style={styles.choiceBlock}>
+                  <Text style={styles.choiceLabel}>Como ajustar o tempo</Text>
+                  <View style={styles.choiceToggle} accessibilityRole="radiogroup">
+                    {DURATION_INPUT_OPTIONS.map((option) => {
+                      const isActive = settings.durationRulerEnabled === option.rulerEnabled;
+
+                      return (
+                        <TouchableOpacity
+                          key={option.label}
+                          style={[styles.choiceOption, isActive && styles.choiceOptionActive]}
+                          onPress={() => {
+                            if (!isActive) {
+                              handleToggle('durationRulerEnabled', option.rulerEnabled);
+                            }
+                          }}
+                          disabled={savingKey !== null}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: isActive, disabled: savingKey !== null }}
+                          accessibilityLabel={option.label}
+                        >
+                          <Text style={[styles.choiceOptionText, isActive && styles.choiceOptionTextActive]}>
+                            {option.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+            </React.Fragment>
+          ))}
+        </View>
       ))}
     </View>
   );
@@ -188,6 +216,33 @@ const styles = StyleSheet.create({
     color: colors.darkGray,
     fontSize: 13,
     lineHeight: 18,
+  },
+  // Cada grupo abre com o nome da tela numa faixa clara, para separar Agenda
+  // de Financeiro sem precisar ler as descricoes.
+  group: {
+    marginTop: 18,
+  },
+  groupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    backgroundColor: 'rgba(165, 133, 102, 0.12)',
+  },
+  groupTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: colors.text,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  groupHint: {
+    marginTop: 6,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.darkGray,
   },
   featureRow: {
     marginTop: 14,
