@@ -43,6 +43,7 @@ describe('preferencias da conta', () => {
       flexibleDurationEnabled: false,
       durationRulerEnabled: true,
       homeServiceEnabled: false,
+      monthProgressEnabled: true,
     });
   });
 
@@ -53,7 +54,7 @@ describe('preferencias da conta', () => {
       discountEnabled: true,
       flexibleDurationEnabled: 'sim',
       legado: true,
-    })).toEqual({ discountEnabled: true, flexibleDurationEnabled: false, durationRulerEnabled: true, homeServiceEnabled: false });
+    })).toEqual({ discountEnabled: true, flexibleDurationEnabled: false, durationRulerEnabled: true, homeServiceEnabled: false, monthProgressEnabled: true });
   });
 
   it('a regua nasce ligada e segue o que a dona escolheu', () => {
@@ -70,6 +71,16 @@ describe('preferencias da conta', () => {
     expect(store.getAccountSettings().homeServiceEnabled).toBe(false);
     expect(store.normalizeAccountSettings({ homeServiceEnabled: true }).homeServiceEnabled).toBe(true);
     expect(store.normalizeAccountSettings({ homeServiceEnabled: 'sim' }).homeServiceEnabled).toBe(false);
+  });
+
+  it('o faturado ate aqui nasce ligado e segue o que a dona escolheu', () => {
+    const { store } = loadModules();
+
+    expect(store.getAccountSettings().monthProgressEnabled).toBe(true);
+    expect(store.normalizeAccountSettings({ monthProgressEnabled: false }).monthProgressEnabled).toBe(false);
+    // API antiga, sem a chave: fica o padrao, ligado.
+    expect(store.normalizeAccountSettings({ discountEnabled: true }).monthProgressEnabled).toBe(true);
+    expect(store.normalizeAccountSettings({ monthProgressEnabled: 'nao' }).monthProgressEnabled).toBe(true);
   });
 
   it('abre com a ultima leitura guardada no aparelho', async () => {
@@ -100,6 +111,7 @@ describe('preferencias da conta', () => {
       flexibleDurationEnabled: true,
       durationRulerEnabled: true,
       homeServiceEnabled: false,
+      monthProgressEnabled: true,
     });
   });
 
@@ -119,6 +131,7 @@ describe('preferencias da conta', () => {
       flexibleDurationEnabled: false,
       durationRulerEnabled: true,
       homeServiceEnabled: false,
+      monthProgressEnabled: true,
     });
   });
 
@@ -184,6 +197,7 @@ describe('preferencias da conta', () => {
       flexibleDurationEnabled: false,
       durationRulerEnabled: true,
       homeServiceEnabled: false,
+      monthProgressEnabled: true,
     });
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   });

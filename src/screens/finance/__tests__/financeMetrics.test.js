@@ -1,4 +1,5 @@
 import {
+  buildMonthProgress,
   buildYearComparison,
   calculateAverageVariation,
   calculateVariation,
@@ -10,6 +11,7 @@ import {
   getSummaryRange,
   getYearToDateLastMonthIndex,
   hasAnyMovement,
+  isAppointmentDone,
   stepMonth,
   sumPeriod,
   toMonthKey,
@@ -155,5 +157,104 @@ describe('financeMetrics', () => {
 
     const onlyCanceled = buildYearComparison([month('2025-05', { canceled: 1 })], 2026, TODAY);
     expect(hasAnyMovement(onlyCanceled, 'previous')).toBe(true);
+  });
+
+  describe('faturado ate aqui (#150)', () => {
+    // TODAY e 15/11/2026 as 10h.
+    const at = (day, hour, minute = 0) => new Date(2026, 10, day, hour, minute).toISOString();
+    const appointment = (startDay, startHour, endHour, values = {}) => ({
+      startAt: at(startDay, startHour),
+      endAt: at(startDay, endHour),
+      status: 'scheduled',
+      total: 100,
+      depositAmount: 0,
+      ...values,
+    });
+
+    it('conta como feito o atendimento que ja terminou, mesmo sem marcar concluido', () => {
+      expect(isAppointmentDone(appointment(14, 14, 15), TODAY)).toBe(true);
+      // Terminou exatamente agora.
+      expect(isAppointmentDone(appointment(15, 9, 10), TODAY)).toBe(true);
+      // Comecou e ainda nao terminou.
+      expect(isAppointmentDone(appointment(15, 9, 11), TODAY)).toBe(false);
+      expect(isAppointmentDone(appointment(20, 9, 10), TODAY)).toBe(false);
+    });
+
+    it('conta como feito o concluido antes da hora', () => {
+      expect(isAppointmentDone(appointment(15, 14, 15, { status: 'completed' }), TODAY)).toBe(true);
+    });
+
+    it('sem endAt, usa o inicio', () => {
+      expect(isAppointmentDone({ startAt: at(15, 9), status: 'scheduled' }, TODAY)).toBe(true);
+      expect(isAppointmentDone({ startAt: at(15, 11), status: 'scheduled' }, TODAY)).toBe(false);
+      expect(isAppointmentDone({ status: 'scheduled' }, TODAY)).toBe(false);
+    });
+
+    it('divide o mes entre feito e o que falta, e a soma e o previsto', () => {
+      const progress = buildMonthProgress([
+        appointment(3, 9, 10, { total: 150.5 }),
+        appointment(14, 14, 15, { total: 80, status: 'completed' }),
+        appointment(15, 9, 11, { total: 120, depositAmount: 30 }),
+        appointment(28, 9, 10, { total: 49.5, depositAmount: 20 }),
+      ], TODAY);
+
+      expect(progress).toEqual({
+        done: 230.5,
+        doneCount: 2,
+        upcoming: 169.5,
+        upcomingCount: 2,
+        upcomingDeposit: 50,
+        expected: 400,
+        percent: 57,
+      });
+    });
+
+    it('usa a conta de valor e sinal que a tela passar', () => {
+      const progress = buildMonthProgress(
+        [appointment(3, 9, 10, { price: 90, total: undefined })],
+        TODAY,
+        (item) => item.total ?? item.price,
+        () => 0,
+      );
+
+      expect(progress.done).toBe(90);
+      expect(progress.percent).toBe(100);
+    });
+
+    it('nao erra o percentual por fracao de centavo', () => {
+      const progress = buildMonthProgress([
+        appointment(3, 9, 10, { total: 29 }),
+        appointment(20, 9, 10, { total: 71 }),
+      ], TODAY);
+
+      expect(progress.percent).toBe(29);
+    });
+
+    it('so mostra 100% quando o mes inteiro ja aconteceu', () => {
+      const almost = buildMonthProgress([
+        appointment(3, 9, 10, { total: 999 }),
+        appointment(20, 9, 10, { total: 1 }),
+      ], TODAY);
+
+      expect(almost.percent).toBe(99);
+    });
+
+    it('sinal maior que o atendimento nao passa do valor dele', () => {
+      const progress = buildMonthProgress([appointment(20, 9, 10, { total: 50, depositAmount: 80 })], TODAY);
+      expect(progress.upcomingDeposit).toBe(50);
+    });
+
+    it('mes sem atendimento fica zerado, sem dividir por zero', () => {
+      expect(buildMonthProgress([], TODAY)).toEqual({
+        done: 0,
+        doneCount: 0,
+        upcoming: 0,
+        upcomingCount: 0,
+        upcomingDeposit: 0,
+        expected: 0,
+        percent: 0,
+      });
+      expect(buildMonthProgress(undefined, TODAY).expected).toBe(0);
+    });
   });
 });
