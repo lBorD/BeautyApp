@@ -12,7 +12,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { TextInput } from 'react-native-paper';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { getClients, removeClientLocally } from '../../services/private/listClient';
 import FeedbackModal from '../../components/FeedbackModal';
@@ -45,6 +45,8 @@ const hasOptionalClientInfo = (client) => Boolean(
 
 const ClientScreen = () => {
   const navigation = useNavigation();
+  const route = useRoute();
+  const editClientId = route.params?.editClientId;
   const topPadding = useScreenTopPadding();
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -60,6 +62,22 @@ const ClientScreen = () => {
   useEffect(() => {
     fetchClients();
   }, []);
+
+  // "Corrigir telefone" da confirmacao pelo WhatsApp (#159) chega aqui com o
+  // id da cliente: abre a edicao dela assim que a lista estiver carregada.
+  useEffect(() => {
+    if (!editClientId || loading) {
+      return;
+    }
+
+    navigation.setParams({ editClientId: undefined });
+    const client = clients.find((item) => String(item.id) === String(editClientId));
+
+    if (client) {
+      handleEditClient(client);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editClientId, loading, clients]);
 
   useEffect(() => {
     if (searchQuery.trim() === '') {

@@ -44,6 +44,8 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
     });
   });
 
@@ -54,7 +56,36 @@ describe('preferencias da conta', () => {
       discountEnabled: true,
       flexibleDurationEnabled: 'sim',
       legado: true,
-    })).toEqual({ discountEnabled: true, flexibleDurationEnabled: false, durationRulerEnabled: true, homeServiceEnabled: false, monthProgressEnabled: true });
+    })).toEqual({
+      discountEnabled: true,
+      flexibleDurationEnabled: false,
+      durationRulerEnabled: true,
+      homeServiceEnabled: false,
+      monthProgressEnabled: true,
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
+    });
+  });
+
+  it('a confirmacao pelo WhatsApp nasce desligada e a mensagem e texto', () => {
+    const { store } = loadModules();
+
+    expect(store.getAccountSettings().whatsappConfirmationEnabled).toBe(false);
+    expect(store.getAccountSettings().whatsappConfirmationTemplate).toBe('');
+    expect(store.normalizeAccountSettings({
+      whatsappConfirmationEnabled: true,
+      whatsappConfirmationTemplate: 'Oi, [Nome]!',
+    })).toEqual(expect.objectContaining({
+      whatsappConfirmationEnabled: true,
+      whatsappConfirmationTemplate: 'Oi, [Nome]!',
+    }));
+    expect(store.normalizeAccountSettings({
+      whatsappConfirmationEnabled: 'sim',
+      whatsappConfirmationTemplate: 42,
+    })).toEqual(expect.objectContaining({
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
+    }));
   });
 
   it('a regua nasce ligada e segue o que a dona escolheu', () => {
@@ -112,6 +143,8 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
     });
   });
 
@@ -132,6 +165,8 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
     });
   });
 
@@ -198,6 +233,8 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
     });
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   });

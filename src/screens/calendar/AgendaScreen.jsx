@@ -79,8 +79,12 @@ import {
 } from './agendaWindow';
 import { getAppointmentActions } from './appointmentActions';
 import { getAppointmentAuthorLines } from './appointmentAuthors';
+import { getConfirmationEntrySectionKey, isConfirmedAppointment } from './whatsappConfirmation';
+import useSessionUser from '../../hooks/useSessionUser';
 import api from '../../services/api';
 import { refreshAccountSettings } from '../../services/accountSettings';
+import { subscribeAppointmentUpdates } from '../../services/appointmentEvents';
+import { isStaffUser } from '../../services/authStorage';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import {
   archiveAppointment,
@@ -475,6 +479,10 @@ const AgendaScreen = () => {
     [appointments, editingAppointmentId, isEditing],
   );
   const accountSettings = useAccountSettings();
+  const sessionUser = useSessionUser();
+  // Confirmacao pelo WhatsApp (#159): so a dona, porque o link abre o
+  // WhatsApp do aparelho, e no celular da funcionaria seria o dela.
+  const canConfirmByWhatsApp = accountSettings.whatsappConfirmationEnabled && !isStaffUser(sessionUser);
   const isDurationAdjustable = canAdjustDuration(accountSettings, editingAppointment);
   const isDiscountAvailable = canApplyDiscount(accountSettings, editingAppointment);
   const isHomeServiceAvailable = canMarkHomeService(accountSettings, editingAppointment);
@@ -559,6 +567,26 @@ const AgendaScreen = () => {
 
   // O resumo do topo acompanha o que esta na tela, nao a janela carregada.
   const windowSummary = useMemo(() => summarizeAgendaSections(sections), [sections]);
+
+  // O botao "Confirmar no WhatsApp" vai no proximo dia com atendimento
+  // agendado que esta na tela: em geral amanha, num sabado pode ser a segunda.
+  const confirmationEntryKey = useMemo(() => (
+    canConfirmByWhatsApp
+      ? getConfirmationEntrySectionKey(sections, getLocalDateKey(todayRef.current))
+      : null
+  ), [canConfirmByWhatsApp, sections]);
+
+  // A confirmacao acontece em outra tela; a resposta dela chega aqui para o
+  // card mostrar "Confirmada" sem recarregar a agenda.
+  useEffect(() => subscribeAppointmentUpdates((updated) => {
+    setAppointments((previous) => (
+      previous.some((item) => String(item.id) === String(updated.id))
+        ? sortAppointments(previous.map((item) => (
+          String(item.id) === String(updated.id) ? updated : item
+        )))
+        : previous
+    ));
+  }), []);
 
   const hasAnyAppointmentInWindow = useMemo(
     () => allSections.some((section) => section.data.some((item) => !isDayPlaceholder(item))),
@@ -1923,19 +1951,35 @@ const AgendaScreen = () => {
 
   const renderSectionHeader = ({ section }) => (
     <View style={styles.sectionHeader}>
-      <View style={styles.sectionHeaderTitleRow}>
-        {section.relativeLabel && (
-          <View style={styles.sectionBadge}>
-            <Text style={styles.sectionBadgeText}>{section.relativeLabel}</Text>
-          </View>
-        )}
-        <Text style={styles.sectionTitle} numberOfLines={1}>
-          {formatSectionDate(section.date)}
+      <View style={styles.sectionHeaderRow}>
+        <View style={styles.sectionHeaderTitleRow}>
+          {section.relativeLabel && (
+            <View style={styles.sectionBadge}>
+              <Text style={styles.sectionBadgeText}>{section.relativeLabel}</Text>
+            </View>
+          )}
+          <Text style={styles.sectionTitle} numberOfLines={1}>
+            {formatSectionDate(section.date)}
+          </Text>
+        </View>
+        <Text style={styles.sectionMeta}>
+          {section.activeCount === 1 ? '1 atendimento' : `${section.activeCount} atendimentos`}
         </Text>
       </View>
-      <Text style={styles.sectionMeta}>
-        {section.activeCount === 1 ? '1 atendimento' : `${section.activeCount} atendimentos`}
-      </Text>
+      {section.key === confirmationEntryKey && (
+        <TouchableOpacity
+          style={styles.confirmEntryButton}
+          onPress={() => {
+            closeAppointmentActions();
+            navigation.navigate('ConfirmAppointments', { dateKey: section.key });
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Confirmar no WhatsApp os atendimentos de ${formatSectionDate(section.date)}`}
+        >
+          <Ionicons name="logo-whatsapp" size={20} color={colors.white} />
+          <Text style={styles.confirmEntryText}>Confirmar no WhatsApp</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 
@@ -1973,7 +2017,7 @@ const AgendaScreen = () => {
         activeOpacity={0.85}
         onPress={() => openAppointmentDetails(item)}
         accessibilityRole="button"
-        accessibilityLabel={`Detalhes do atendimento de ${item.clientName || 'cliente'} às ${formatTime(item.startAt)}${item.isHomeService ? ', a domicílio' : ''}`}
+        accessibilityLabel={`Detalhes do atendimento de ${item.clientName || 'cliente'} às ${formatTime(item.startAt)}${item.isHomeService ? ', a domicílio' : ''}${isConfirmedAppointment(item) ? ', confirmado pela cliente' : ''}`}
       >
       <Animated.View style={[
         styles.card,
@@ -2041,6 +2085,12 @@ const AgendaScreen = () => {
             <Text style={[styles.cardSubtitle, isCanceled && styles.canceledCardText]} numberOfLines={2}>
               {getAppointmentServiceName(item) || 'Serviço'}
             </Text>
+            {isConfirmedAppointment(item) && (
+              <View style={styles.confirmedChip}>
+                <Ionicons name="checkmark-circle" size={14} color={colors.success} />
+                <Text style={styles.confirmedChipText}>Confirmada</Text>
+              </View>
+            )}
           </View>
           <GoogleSyncBadge
             status={item.googleSyncStatus}
@@ -2244,7 +2294,7 @@ const AgendaScreen = () => {
         renderItem={renderAppointmentItem}
         renderSectionHeader={renderSectionHeader}
         stickySectionHeadersEnabled
-        extraData={`${expandedAppointmentId}-${statusAnimationAppointmentId}`}
+        extraData={`${expandedAppointmentId}-${statusAnimationAppointmentId}-${confirmationEntryKey}`}
         contentContainerStyle={[
           styles.listContainer,
           { paddingBottom: 96 + bottomInset },
@@ -2694,10 +2744,29 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     paddingTop: 6,
     paddingBottom: 8,
+  },
+  sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
+  },
+  // Entrada da confirmacao pelo WhatsApp (#159): botao grande e verde, para
+  // ser achado sem explicacao.
+  confirmEntryButton: {
+    marginTop: 8,
+    minHeight: 44,
+    borderRadius: 8,
+    backgroundColor: '#1FA855',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  confirmEntryText: {
+    color: colors.white,
+    fontSize: 15,
+    fontWeight: '700',
   },
   sectionHeaderTitleRow: {
     flex: 1,
@@ -2882,6 +2951,18 @@ const styles = StyleSheet.create({
     marginTop: 1,
     fontSize: 13,
     lineHeight: 18,
+  },
+  confirmedChip: {
+    marginTop: 4,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  confirmedChipText: {
+    color: colors.success,
+    fontSize: 12,
+    fontWeight: '700',
   },
   detailsOverlay: {
     ...StyleSheet.absoluteFillObject,
