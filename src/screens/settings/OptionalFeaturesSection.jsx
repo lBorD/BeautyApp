@@ -13,6 +13,7 @@ import colors from '../../constants/colors';
 import useAccountSettings from '../../hooks/useAccountSettings';
 import { changeAccountSetting, refreshAccountSettings } from '../../services/accountSettings';
 import { isSessionExpiredError } from '../../services/sessionManager';
+import ConfirmationMessageEditor from './ConfirmationMessageEditor';
 
 // Um grupo por tela (#150): a dona acha o recurso pela tela onde ele aparece.
 // O icone e o mesmo da aba.
@@ -37,6 +38,11 @@ const FEATURE_GROUPS = [
         key: 'homeServiceEnabled',
         title: 'Atendimento a domicílio',
         description: 'Marcar no agendamento quando é na casa da cliente. A agenda mostra um carrinho.',
+      },
+      {
+        key: 'whatsappConfirmationEnabled',
+        title: 'Confirmação pelo WhatsApp',
+        description: 'Mandar a confirmação do próximo dia com a mensagem pronta, cliente por cliente. Diferente dos outros, só aparece para você, porque abre o seu WhatsApp.',
       },
     ],
   },
@@ -177,6 +183,13 @@ const OptionalFeaturesSection = () => {
                     })}
                   </View>
                 </View>
+              )}
+
+              {feature.key === 'whatsappConfirmationEnabled' && settings.whatsappConfirmationEnabled && (
+                <ConfirmationMessageEditor
+                  disabled={savingKey !== null && savingKey !== 'whatsappConfirmationTemplate'}
+                  onSavingChange={(isSaving) => setSavingKey(isSaving ? 'whatsappConfirmationTemplate' : null)}
+                />
               )}
             </React.Fragment>
           ))}
