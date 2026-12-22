@@ -570,11 +570,12 @@ const AgendaScreen = () => {
 
   // O botao "Confirmar no WhatsApp" vai no proximo dia com atendimento
   // agendado que esta na tela: em geral amanha, num sabado pode ser a segunda.
-  const confirmationEntryKey = useMemo(() => (
-    canConfirmByWhatsApp
-      ? getConfirmationEntrySectionKey(sections, getLocalDateKey(todayRef.current))
-      : null
-  ), [canConfirmByWhatsApp, sections]);
+  // Usa o hoje de verdade, e nao o `todayRef`: com o app aberto de um dia para
+  // o outro, o botao iria para um dia que ja chegou e ela mandaria "confirmar
+  // seu horario hoje" para quem ja foi atendida.
+  const confirmationEntryKey = canConfirmByWhatsApp
+    ? getConfirmationEntrySectionKey(sections, getLocalDateKey(new Date()))
+    : null;
 
   // A confirmacao acontece em outra tela; a resposta dela chega aqui para o
   // card mostrar "Confirmada" sem recarregar a agenda.
@@ -2087,7 +2088,7 @@ const AgendaScreen = () => {
             </Text>
             {isConfirmedAppointment(item) && (
               <View style={styles.confirmedChip}>
-                <Ionicons name="checkmark-circle" size={14} color={colors.success} />
+                <Ionicons name="checkmark-circle" size={14} color="#167A3B" />
                 <Text style={styles.confirmedChipText}>Confirmada</Text>
               </View>
             )}
@@ -2757,7 +2758,8 @@ const styles = StyleSheet.create({
     marginTop: 8,
     minHeight: 44,
     borderRadius: 8,
-    backgroundColor: '#1FA855',
+    // Verde escuro: texto branco acima de 4,5:1 (o verde do WhatsApp fica em 3:1).
+    backgroundColor: '#167A3B',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2960,7 +2962,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   confirmedChipText: {
-    color: colors.success,
+    color: '#167A3B',
     fontSize: 12,
     fontWeight: '700',
   },

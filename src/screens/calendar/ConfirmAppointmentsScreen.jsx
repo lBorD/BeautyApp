@@ -44,7 +44,9 @@ import {
   summarizeConfirmations,
 } from './whatsappConfirmation';
 
-const WHATSAPP_GREEN = '#1FA855';
+// Tons escuros o bastante para o texto branco passar de 4,5:1 (WCAG AA). O
+// verde do WhatsApp (#1FA855) e o `colors.success` ficavam perto de 3:1.
+const CONFIRM_GREEN = '#167A3B';
 
 const STATUS_LABELS = {
   not_sent: 'Não enviada',
@@ -53,9 +55,9 @@ const STATUS_LABELS = {
 };
 
 const STATUS_COLORS = {
-  not_sent: colors.darkGray,
-  sent: '#1677ff',
-  confirmed: colors.success,
+  not_sent: '#666666',
+  sent: '#0958d9',
+  confirmed: CONFIRM_GREEN,
 };
 
 // 'AAAA-MM-DD' da Agenda vira o dia local; sem parametro, abre em amanha.
@@ -158,8 +160,11 @@ const ConfirmAppointmentsScreen = () => {
     loadDay(day);
   }, [day, loadDay]);
 
-  const summary = useMemo(() => summarizeConfirmations(appointments), [appointments]);
-  const canGoToPreviousDay = getLocalDateKey(day) > getLocalDateKey(todayRef.current);
+  // Enquanto o dia novo carrega, a lista (e o resumo) do dia anterior somem.
+  const visibleAppointments = loading && !refreshing ? [] : appointments;
+  const summary = useMemo(() => summarizeConfirmations(visibleAppointments), [visibleAppointments]);
+  const isSaving = busyId !== null;
+  const canGoToPreviousDay = !isSaving && getLocalDateKey(day) > getLocalDateKey(todayRef.current);
 
   const replaceAppointment = (updated) => {
     setAppointments((previous) => previous.map((item) => (
@@ -227,7 +232,9 @@ const ConfirmAppointmentsScreen = () => {
   const renderActions = (appointment) => {
     const status = getConfirmationStatus(appointment);
     const isBusy = busyId === appointment.id;
-    const disabled = busyId !== null;
+    // Uma leitura antiga que chegasse depois da gravacao voltaria a linha
+    // para a situacao de antes: atualizar e gravar nao acontecem juntos.
+    const disabled = isSaving || refreshing;
     const hasPhone = hasWhatsAppPhone(appointment.clientPhone);
 
     if (isBusy) {
@@ -359,7 +366,7 @@ const ConfirmAppointmentsScreen = () => {
 
   const renderHeader = () => (
     <View>
-      {appointments.length > 0 && (
+      {visibleAppointments.length > 0 && (
         <Text style={styles.summaryText}>
           {summary.total === 1 ? '1 atendimento' : `${summary.total} atendimentos`}
           {' · '}
@@ -368,7 +375,7 @@ const ConfirmAppointmentsScreen = () => {
           {summary.confirmed === 1 ? '1 confirmada' : `${summary.confirmed} confirmadas`}
         </Text>
       )}
-      {appointments.length > 0 && (
+      {visibleAppointments.length > 0 && (
         <Text style={styles.hintText}>
           Toque em “Enviar no WhatsApp”, mande a mensagem e volte para o BeautyApp.
         </Text>
@@ -442,8 +449,9 @@ const ConfirmAppointmentsScreen = () => {
           </Text>
         </View>
         <TouchableOpacity
-          style={styles.roundButton}
+          style={[styles.roundButton, isSaving && styles.roundButtonDisabled]}
           onPress={() => setDay((current) => addLocalDays(current, 1))}
+          disabled={isSaving}
           accessibilityRole="button"
           accessibilityLabel="Próximo dia"
         >
@@ -452,14 +460,14 @@ const ConfirmAppointmentsScreen = () => {
       </View>
 
       <FlatList
-        data={loading && !refreshing ? [] : appointments}
+        data={visibleAppointments}
         keyExtractor={(item) => String(item.id)}
         renderItem={renderItem}
         ListHeaderComponent={renderHeader}
         ListEmptyComponent={renderEmpty}
-        extraData={busyId}
+        extraData={`${busyId}-${refreshing}`}
         contentContainerStyle={[styles.listContent, { paddingBottom: 24 + insets.bottom }]}
-        refreshControl={(
+        refreshControl={isSaving ? undefined : (
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => loadDay(day, { pullToRefresh: true })}
@@ -560,7 +568,7 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   cardConfirmed: {
-    borderColor: colors.success,
+    borderColor: CONFIRM_GREEN,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -604,10 +612,10 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   whatsAppButton: {
-    backgroundColor: WHATSAPP_GREEN,
+    backgroundColor: CONFIRM_GREEN,
   },
   confirmButton: {
-    backgroundColor: colors.success,
+    backgroundColor: CONFIRM_GREEN,
   },
   fixButton: {
     backgroundColor: colors.white,

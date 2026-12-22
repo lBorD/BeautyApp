@@ -41,24 +41,27 @@ const needsSpaceBefore = (text) => /[A-Za-zÀ-ÿ0-9!?.,:;)]$/.test(text);
 
 // Mensagem da confirmacao pelo WhatsApp (#159). Fica logo abaixo do interruptor
 // e so aparece com o recurso ligado.
-const ConfirmationMessageEditor = () => {
+//
+// `disabled`: um interruptor dos opcionais esta salvando. `onSavingChange`
+// avisa a secao enquanto a mensagem salva, para os interruptores esperarem: a
+// API junta as preferencias lendo e gravando, e duas gravacoes ao mesmo tempo
+// poderiam perder uma delas.
+const ConfirmationMessageEditor = ({ disabled = false, onSavingChange }) => {
   const settings = useAccountSettings();
   const savedTemplate = resolveConfirmationTemplate(settings);
   const [draft, setDraft] = useState(savedTemplate);
   const [saving, setSaving] = useState(false);
   const selectionRef = useRef(null);
-  const lastSavedRef = useRef(savedTemplate);
+  // Vira true quando ela digita ou insere um campo. Enquanto for true, o
+  // rascunho e dela: nem a leitura da API nem a volta de um salvamento que
+  // falhou podem apagar o que ela escreveu.
+  const editedRef = useRef(false);
 
-  // A mensagem pode chegar da API depois de a tela abrir. So troca o rascunho
-  // se ela ainda nao mexeu nele.
+  // A mensagem pode chegar da API depois de a tela abrir.
   useEffect(() => {
-    if (lastSavedRef.current === savedTemplate) {
-      return;
+    if (!editedRef.current) {
+      setDraft(savedTemplate);
     }
-
-    const previousSaved = lastSavedRef.current;
-    lastSavedRef.current = savedTemplate;
-    setDraft((current) => (current.trim() === previousSaved.trim() ? savedTemplate : current));
   }, [savedTemplate]);
 
   const previewAppointment = useMemo(buildPreviewAppointment, []);
@@ -66,7 +69,13 @@ const ConfirmationMessageEditor = () => {
   const trimmedDraft = draft.trim();
   const isDirty = trimmedDraft !== savedTemplate.trim();
   const isDefault = trimmedDraft === DEFAULT_CONFIRMATION_TEMPLATE;
-  const canSave = isDirty && trimmedDraft.length > 0 && !saving;
+  const isLocked = saving || disabled;
+  const canSave = isDirty && trimmedDraft.length > 0 && !isLocked;
+
+  const handleChangeText = (text) => {
+    editedRef.current = true;
+    setDraft(text);
+  };
 
   const insertField = (token) => {
     const selection = selectionRef.current;
@@ -84,25 +93,32 @@ const ConfirmationMessageEditor = () => {
 
     const cursor = before.length + inserted.length;
     selectionRef.current = { start: cursor, end: cursor };
-    setDraft(next);
+    handleChangeText(next);
   };
 
   const saveTemplate = async (text) => {
+    if (isLocked) {
+      return;
+    }
+
     const stored = toStoredConfirmationTemplate(text);
     setSaving(true);
+    onSavingChange?.(true);
 
     try {
       await changeAccountSetting(TEMPLATE_KEY, stored);
-      const nextSaved = stored || DEFAULT_CONFIRMATION_TEMPLATE;
-      lastSavedRef.current = nextSaved;
-      setDraft(nextSaved);
+      editedRef.current = false;
+      setDraft(stored || DEFAULT_CONFIRMATION_TEMPLATE);
     } catch (error) {
+      // O rascunho continua o dela (editedRef), para tentar de novo sem
+      // digitar tudo outra vez.
       if (!isSessionExpiredError(error)) {
         console.error('Erro ao salvar a mensagem de confirmação:', error.response?.data || error.message);
         Alert.alert('Erro', 'Não foi possível salvar a mensagem. Tente novamente.');
       }
     } finally {
       setSaving(false);
+      onSavingChange?.(false);
     }
   };
 
@@ -123,7 +139,7 @@ const ConfirmationMessageEditor = () => {
       <TextInput
         style={styles.input}
         value={draft}
-        onChangeText={setDraft}
+        onChangeText={handleChangeText}
         onSelectionChange={(event) => {
           selectionRef.current = event.nativeEvent.selection;
         }}
@@ -143,7 +159,7 @@ const ConfirmationMessageEditor = () => {
             key={field.token}
             style={styles.fieldButton}
             onPress={() => insertField(field.token)}
-            disabled={saving}
+            disabled={isLocked}
             accessibilityRole="button"
             accessibilityLabel={`Inserir ${field.label}`}
           >
@@ -176,7 +192,7 @@ const ConfirmationMessageEditor = () => {
         <TouchableOpacity
           style={styles.restoreButton}
           onPress={handleRestoreDefault}
-          disabled={saving}
+          disabled={isLocked}
           accessibilityRole="button"
         >
           <Text style={styles.restoreButtonText}>Voltar ao texto padrão</Text>

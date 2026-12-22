@@ -42,7 +42,7 @@ const FEATURE_GROUPS = [
       {
         key: 'whatsappConfirmationEnabled',
         title: 'Confirmação pelo WhatsApp',
-        description: 'Mandar a confirmação do próximo dia com a mensagem pronta, cliente por cliente. Só você usa: abre o seu WhatsApp.',
+        description: 'Mandar a confirmação do próximo dia com a mensagem pronta, cliente por cliente. Diferente dos outros, só aparece para você, porque abre o seu WhatsApp.',
       },
     ],
   },
@@ -186,7 +186,10 @@ const OptionalFeaturesSection = () => {
               )}
 
               {feature.key === 'whatsappConfirmationEnabled' && settings.whatsappConfirmationEnabled && (
-                <ConfirmationMessageEditor />
+                <ConfirmationMessageEditor
+                  disabled={savingKey !== null && savingKey !== 'whatsappConfirmationTemplate'}
+                  onSavingChange={(isSaving) => setSavingKey(isSaving ? 'whatsappConfirmationTemplate' : null)}
+                />
               )}
             </React.Fragment>
           ))}
