@@ -115,6 +115,147 @@ export const toStoredConfirmationTemplate = (text) => {
   return trimmed === DEFAULT_CONFIRMATION_TEMPLATE ? '' : trimmed;
 };
 
+// ---------------------------------------------------------------------------
+// Varias mensagens (#159, ampliacao de 2026-12-23): a dona tem um padrao para o
+// studio, outro para domicilio, e pode criar mais. Mesmas regras da API
+// (lBorD/api#85, `whatsappConfirmationTemplates`).
+//
+// `use`: 'default' = atendimento no studio e todo o resto (sempre ha uma);
+// 'home' = atendimento a domicilio; null = so quando ela escolher na hora.
+
+export const DEFAULT_HOME_CONFIRMATION_TEMPLATE = 'Oi, [Nome]! Tudo bem? Passando para confirmar seu atendimento de [Procedimentos] aí na sua casa [Dia], às [Horário]. Posso confirmar? 😊';
+
+export const MAX_CONFIRMATION_TEMPLATES = 5;
+export const CONFIRMATION_TEMPLATE_NAME_MAX_LENGTH = 40;
+
+export const TEMPLATE_USE_OPTIONS = [
+  { use: 'default', label: 'Atendimentos no studio', hint: 'É a mensagem padrão: vale para tudo que não tem outra.' },
+  { use: 'home', label: 'Atendimentos a domicílio', hint: 'Usada sozinha quando o atendimento está marcado como a domicílio.' },
+  { use: null, label: 'Só quando eu escolher', hint: 'Você troca para ela na hora de enviar.' },
+];
+
+export const getTemplateUseLabel = (use) => (
+  TEMPLATE_USE_OPTIONS.find((option) => option.use === use)?.label || TEMPLATE_USE_OPTIONS[2].label
+);
+
+const isValidTemplate = (item) => Boolean(
+  item
+  && typeof item.id === 'string' && item.id
+  && typeof item.name === 'string' && item.name.trim()
+  && typeof item.text === 'string' && item.text.trim()
+);
+
+// As mensagens da conta. Sem lista salva, vem o par padrao: "Studio" (com o
+// texto unico que ela ja tinha salvo, se houver) e "Domicilio".
+export const resolveConfirmationTemplates = (settings) => {
+  const stored = Array.isArray(settings?.whatsappConfirmationTemplates)
+    ? settings.whatsappConfirmationTemplates.filter(isValidTemplate)
+    : [];
+
+  if (stored.some((item) => item.use === 'default')) {
+    return stored.map((item) => ({ ...item, use: item.use ?? null }));
+  }
+
+  return [
+    { id: 'padrao', name: 'Studio', text: resolveConfirmationTemplate(settings), use: 'default' },
+    { id: 'domicilio', name: 'Domicílio', text: DEFAULT_HOME_CONFIRMATION_TEMPLATE, use: 'home' },
+  ];
+};
+
+// Qual mensagem sai para o atendimento: a de domicilio quando ele e a
+// domicilio e existe uma; senao, a padrao.
+export const pickTemplateForAppointment = (templates, appointment) => {
+  const list = Array.isArray(templates) ? templates : [];
+  const home = appointment?.isHomeService ? list.find((item) => item.use === 'home') : null;
+  return home || list.find((item) => item.use === 'default') || list[0] || null;
+};
+
+// Texto padrao de cada uso, para o "Voltar ao texto padrao". `null` para
+// mensagem criada por ela, que nao tem padrao.
+export const getDefaultTextForUse = (use) => {
+  if (use === 'default') {
+    return DEFAULT_CONFIRMATION_TEMPLATE;
+  }
+
+  return use === 'home' ? DEFAULT_HOME_CONFIRMATION_TEMPLATE : null;
+};
+
+export const createTemplateId = (templates, now = Date.now()) => {
+  const ids = new Set((templates || []).map((item) => item.id));
+  let attempt = 0;
+  let id = `msg-${now.toString(36)}`;
+
+  while (ids.has(id)) {
+    attempt += 1;
+    id = `msg-${now.toString(36)}-${attempt}`;
+  }
+
+  return id;
+};
+
+// Grava uma mensagem nova ou editada. Se ela vira a padrao ou a de domicilio,
+// a que tinha esse papel antes passa a "so quando eu escolher". A padrao nao
+// pode deixar de ser padrao por aqui: para trocar, ela escolhe outra como
+// padrao. Devolve `{ templates }` ou `{ error }`.
+export const saveTemplateInList = (templates, template) => {
+  const list = Array.isArray(templates) ? templates : [];
+  const name = String(template?.name || '').trim();
+  const text = String(template?.text || '').trim();
+  const use = template?.use ?? null;
+  const current = list.find((item) => item.id === template?.id);
+
+  if (!name) {
+    return { error: 'Dê um nome para a mensagem.' };
+  }
+
+  if (name.length > CONFIRMATION_TEMPLATE_NAME_MAX_LENGTH) {
+    return { error: `O nome pode ter até ${CONFIRMATION_TEMPLATE_NAME_MAX_LENGTH} letras.` };
+  }
+
+  if (!text) {
+    return { error: 'A mensagem não pode ficar vazia.' };
+  }
+
+  if (text.length > CONFIRMATION_TEMPLATE_MAX_LENGTH) {
+    return { error: `A mensagem pode ter até ${CONFIRMATION_TEMPLATE_MAX_LENGTH} letras.` };
+  }
+
+  if (current?.use === 'default' && use !== 'default') {
+    return { error: 'Sempre precisa ter uma mensagem para o studio. Para trocar, escolha outra mensagem como a do studio.' };
+  }
+
+  if (!current && list.length >= MAX_CONFIRMATION_TEMPLATES) {
+    return { error: `Dá para ter até ${MAX_CONFIRMATION_TEMPLATES} mensagens.` };
+  }
+
+  const saved = { id: template.id, name, text, use };
+  const others = list
+    .filter((item) => item.id !== saved.id)
+    .map((item) => (use && item.use === use ? { ...item, use: null } : item));
+
+  return {
+    templates: current
+      ? list.map((item) => (item.id === saved.id ? saved : others.find((other) => other.id === item.id)))
+      : [...others, saved],
+  };
+};
+
+// Apaga uma mensagem. A padrao nao pode ser apagada.
+export const removeTemplateFromList = (templates, id) => {
+  const list = Array.isArray(templates) ? templates : [];
+  const target = list.find((item) => item.id === id);
+
+  if (!target) {
+    return { templates: list };
+  }
+
+  if (target.use === 'default') {
+    return { error: 'A mensagem do studio não pode ser apagada. Você pode mudar o texto dela.' };
+  }
+
+  return { templates: list.filter((item) => item.id !== id) };
+};
+
 export const fillConfirmationMessage = (template, appointment, now = new Date()) => {
   const values = {
     nome: String(appointment?.clientName || '').trim(),

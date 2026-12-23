@@ -2,26 +2,25 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Modal,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import colors from '../../constants/colors';
-import useAccountSettings from '../../hooks/useAccountSettings';
-import { changeAccountSetting } from '../../services/accountSettings';
-import { isSessionExpiredError } from '../../services/sessionManager';
 import {
   CONFIRMATION_FIELDS,
   CONFIRMATION_TEMPLATE_MAX_LENGTH,
-  DEFAULT_CONFIRMATION_TEMPLATE,
+  CONFIRMATION_TEMPLATE_NAME_MAX_LENGTH,
+  TEMPLATE_USE_OPTIONS,
   fillConfirmationMessage,
-  resolveConfirmationTemplate,
-  toStoredConfirmationTemplate,
+  getDefaultTextForUse,
 } from '../calendar/whatsappConfirmation';
-
-const TEMPLATE_KEY = 'whatsappConfirmationTemplate';
 
 // Atendimento de exemplo da previa: amanha as 14h.
 const buildPreviewAppointment = () => {
@@ -39,50 +38,49 @@ const buildPreviewAppointment = () => {
 // Letra ou numero colado no campo inserido vira "Oi,Ana"; o espaco evita isso.
 const needsSpaceBefore = (text) => /[A-Za-zÀ-ÿ0-9!?.,:;)]$/.test(text);
 
-// Mensagem da confirmacao pelo WhatsApp (#159). Fica logo abaixo do interruptor
-// e so aparece com o recurso ligado.
-//
-// `disabled`: um interruptor dos opcionais esta salvando. `onSavingChange`
-// avisa a secao enquanto a mensagem salva, para os interruptores esperarem: a
-// API junta as preferencias lendo e gravando, e duas gravacoes ao mesmo tempo
-// poderiam perder uma delas.
-const ConfirmationMessageEditor = ({ disabled = false, onSavingChange }) => {
-  const settings = useAccountSettings();
-  const savedTemplate = resolveConfirmationTemplate(settings);
-  const [draft, setDraft] = useState(savedTemplate);
-  const [saving, setSaving] = useState(false);
+// Edicao de UMA mensagem de confirmacao (#159), numa tela por cima de
+// Configuracoes: nome, para que serve, texto com os campos e previa. Nada e
+// gravado ate ela tocar em "Salvar".
+const ConfirmationMessageEditor = ({
+  visible,
+  template,
+  saving = false,
+  canDelete = false,
+  onCancel,
+  onSave,
+  onDelete,
+}) => {
+  const insets = useSafeAreaInsets();
+  const [name, setName] = useState('');
+  const [text, setText] = useState('');
+  const [use, setUse] = useState(null);
   const selectionRef = useRef(null);
-  // Vira true quando ela digita ou insere um campo. Enquanto for true, o
-  // rascunho e dela: nem a leitura da API nem a volta de um salvamento que
-  // falhou podem apagar o que ela escreveu.
-  const editedRef = useRef(false);
-
-  // A mensagem pode chegar da API depois de a tela abrir.
-  useEffect(() => {
-    if (!editedRef.current) {
-      setDraft(savedTemplate);
-    }
-  }, [savedTemplate]);
-
   const previewAppointment = useMemo(buildPreviewAppointment, []);
-  const preview = fillConfirmationMessage(draft, previewAppointment);
-  const trimmedDraft = draft.trim();
-  const isDirty = trimmedDraft !== savedTemplate.trim();
-  const isDefault = trimmedDraft === DEFAULT_CONFIRMATION_TEMPLATE;
-  const isLocked = saving || disabled;
-  const canSave = isDirty && trimmedDraft.length > 0 && !isLocked;
 
-  const handleChangeText = (text) => {
-    editedRef.current = true;
-    setDraft(text);
-  };
+  useEffect(() => {
+    if (visible && template) {
+      setName(template.name || '');
+      setText(template.text || '');
+      setUse(template.use ?? null);
+      selectionRef.current = null;
+    }
+  }, [visible, template]);
+
+  if (!template) {
+    return null;
+  }
+
+  const isStudioTemplate = template.use === 'default';
+  const isDirty = name !== (template.name || '') || text !== (template.text || '') || use !== (template.use ?? null);
+  const defaultText = getDefaultTextForUse(use);
+  const preview = fillConfirmationMessage(text, previewAppointment);
 
   const insertField = (token) => {
     const selection = selectionRef.current;
-    const start = selection ? selection.start : draft.length;
-    const end = selection ? selection.end : draft.length;
-    const before = draft.slice(0, start);
-    const after = draft.slice(end);
+    const start = selection ? selection.start : text.length;
+    const end = selection ? selection.end : text.length;
+    const before = text.slice(0, start);
+    const after = text.slice(end);
     const inserted = `${needsSpaceBefore(before) ? ' ' : ''}${token}`;
     const next = `${before}${inserted}${after}`;
 
@@ -93,127 +91,275 @@ const ConfirmationMessageEditor = ({ disabled = false, onSavingChange }) => {
 
     const cursor = before.length + inserted.length;
     selectionRef.current = { start: cursor, end: cursor };
-    handleChangeText(next);
+    setText(next);
   };
 
-  const saveTemplate = async (text) => {
-    if (isLocked) {
+  const handleCancel = () => {
+    if (!isDirty || saving) {
+      onCancel();
       return;
     }
 
-    const stored = toStoredConfirmationTemplate(text);
-    setSaving(true);
-    onSavingChange?.(true);
-
-    try {
-      await changeAccountSetting(TEMPLATE_KEY, stored);
-      editedRef.current = false;
-      setDraft(stored || DEFAULT_CONFIRMATION_TEMPLATE);
-    } catch (error) {
-      // O rascunho continua o dela (editedRef), para tentar de novo sem
-      // digitar tudo outra vez.
-      if (!isSessionExpiredError(error)) {
-        console.error('Erro ao salvar a mensagem de confirmação:', error.response?.data || error.message);
-        Alert.alert('Erro', 'Não foi possível salvar a mensagem. Tente novamente.');
-      }
-    } finally {
-      setSaving(false);
-      onSavingChange?.(false);
-    }
+    Alert.alert('Sair sem salvar?', 'O que você mudou nesta mensagem será perdido.', [
+      { text: 'Continuar editando', style: 'cancel' },
+      { text: 'Sair sem salvar', style: 'destructive', onPress: onCancel },
+    ]);
   };
 
   const handleRestoreDefault = () => {
-    Alert.alert(
-      'Voltar ao texto padrão?',
-      'A sua mensagem será trocada pela mensagem padrão do app.',
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Voltar ao padrão', onPress: () => saveTemplate(DEFAULT_CONFIRMATION_TEMPLATE) },
-      ],
-    );
+    Alert.alert('Voltar ao texto padrão?', 'O texto desta mensagem será trocado pelo texto padrão do app.', [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Voltar ao padrão', onPress: () => setText(defaultText) },
+    ]);
   };
 
   return (
-    <View style={styles.container}>
-      <Text style={styles.label}>Mensagem de confirmação</Text>
-      <TextInput
-        style={styles.input}
-        value={draft}
-        onChangeText={handleChangeText}
-        onSelectionChange={(event) => {
-          selectionRef.current = event.nativeEvent.selection;
-        }}
-        multiline
-        maxLength={CONFIRMATION_TEMPLATE_MAX_LENGTH}
-        textAlignVertical="top"
-        editable={!saving}
-        placeholder="Escreva a mensagem que a cliente vai receber"
-        placeholderTextColor={colors.placeholder}
-        accessibilityLabel="Mensagem de confirmação"
-      />
-
-      <Text style={styles.fieldsLabel}>Toque para colocar na mensagem:</Text>
-      <View style={styles.fieldsRow}>
-        {CONFIRMATION_FIELDS.map((field) => (
+    <Modal visible={visible} animationType="slide" onRequestClose={handleCancel}>
+      <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
+        <View style={styles.header}>
           <TouchableOpacity
-            key={field.token}
-            style={styles.fieldButton}
-            onPress={() => insertField(field.token)}
-            disabled={isLocked}
+            style={styles.headerButton}
+            onPress={handleCancel}
+            disabled={saving}
             accessibilityRole="button"
-            accessibilityLabel={`Inserir ${field.label}`}
           >
-            <Text style={styles.fieldButtonText}>+ {field.label}</Text>
+            <Text style={styles.headerCancel}>Cancelar</Text>
           </TouchableOpacity>
-        ))}
-      </View>
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            {template.isNew ? 'Nova mensagem' : 'Editar mensagem'}
+          </Text>
+          <View style={styles.headerButton} />
+        </View>
 
-      <Text style={styles.previewLabel}>Como a cliente recebe:</Text>
-      <View style={styles.previewBubble}>
-        <Text style={styles.previewText}>{preview || ' '}</Text>
-      </View>
-
-      <TouchableOpacity
-        style={[styles.saveButton, !canSave && styles.buttonDisabled]}
-        onPress={() => saveTemplate(draft)}
-        disabled={!canSave}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !canSave }}
-      >
-        {saving
-          ? <ActivityIndicator size="small" color={colors.white} />
-          : <Text style={styles.saveButtonText}>{isDirty ? 'Salvar mensagem' : 'Mensagem salva'}</Text>}
-      </TouchableOpacity>
-      {isDirty && trimmedDraft.length === 0 && (
-        <Text style={styles.warningText}>A mensagem não pode ficar vazia.</Text>
-      )}
-
-      {!isDefault && (
-        <TouchableOpacity
-          style={styles.restoreButton}
-          onPress={handleRestoreDefault}
-          disabled={isLocked}
-          accessibilityRole="button"
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
-          <Text style={styles.restoreButtonText}>Voltar ao texto padrão</Text>
-        </TouchableOpacity>
-      )}
-    </View>
+          <Text style={styles.label}>Nome da mensagem</Text>
+          <TextInput
+            style={styles.nameInput}
+            value={name}
+            onChangeText={setName}
+            maxLength={CONFIRMATION_TEMPLATE_NAME_MAX_LENGTH}
+            placeholder="Ex.: Studio, Domicílio, Lash"
+            placeholderTextColor={colors.placeholder}
+            editable={!saving}
+            accessibilityLabel="Nome da mensagem"
+          />
+
+          <Text style={styles.label}>Usar para</Text>
+          {isStudioTemplate ? (
+            <View style={styles.fixedUse}>
+              <Ionicons name="star" size={16} color={colors.primary} />
+              <Text style={styles.fixedUseText}>
+                Atendimentos no studio. É a mensagem padrão; para trocar, escolha outra mensagem como a do studio.
+              </Text>
+            </View>
+          ) : (
+            <View accessibilityRole="radiogroup">
+              {TEMPLATE_USE_OPTIONS.map((option) => {
+                const isSelected = use === option.use;
+
+                return (
+                  <TouchableOpacity
+                    key={String(option.use)}
+                    style={[styles.useOption, isSelected && styles.useOptionSelected]}
+                    onPress={() => setUse(option.use)}
+                    disabled={saving}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isSelected, disabled: saving }}
+                    accessibilityLabel={option.label}
+                    accessibilityHint={option.hint}
+                  >
+                    <Ionicons
+                      name={isSelected ? 'radio-button-on' : 'radio-button-off'}
+                      size={22}
+                      color={colors.primary}
+                    />
+                    <View style={styles.useOptionText}>
+                      <Text style={styles.useOptionLabel}>{option.label}</Text>
+                      <Text style={styles.useOptionHint}>{option.hint}</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+
+          <Text style={styles.label}>Mensagem</Text>
+          <TextInput
+            style={styles.textInput}
+            value={text}
+            onChangeText={setText}
+            onSelectionChange={(event) => {
+              selectionRef.current = event.nativeEvent.selection;
+            }}
+            multiline
+            maxLength={CONFIRMATION_TEMPLATE_MAX_LENGTH}
+            textAlignVertical="top"
+            editable={!saving}
+            placeholder="Escreva a mensagem que a cliente vai receber"
+            placeholderTextColor={colors.placeholder}
+            accessibilityLabel="Texto da mensagem"
+          />
+
+          <Text style={styles.fieldsLabel}>Toque para colocar na mensagem:</Text>
+          <View style={styles.fieldsRow}>
+            {CONFIRMATION_FIELDS.map((field) => (
+              <TouchableOpacity
+                key={field.token}
+                style={styles.fieldButton}
+                onPress={() => insertField(field.token)}
+                disabled={saving}
+                accessibilityRole="button"
+                accessibilityLabel={`Inserir ${field.label}`}
+              >
+                <Text style={styles.fieldButtonText}>+ {field.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <Text style={styles.label}>Como a cliente recebe:</Text>
+          <View style={styles.previewBubble}>
+            <Text style={styles.previewText}>{preview || ' '}</Text>
+          </View>
+
+          <TouchableOpacity
+            style={[styles.saveButton, saving && styles.buttonDisabled]}
+            onPress={() => onSave({ id: template.id, name, text, use })}
+            disabled={saving}
+            accessibilityRole="button"
+          >
+            {saving
+              ? <ActivityIndicator size="small" color={colors.white} />
+              : <Text style={styles.saveButtonText}>Salvar mensagem</Text>}
+          </TouchableOpacity>
+
+          {defaultText && text.trim() !== defaultText ? (
+            <TouchableOpacity
+              style={styles.linkButton}
+              onPress={handleRestoreDefault}
+              disabled={saving}
+              accessibilityRole="button"
+            >
+              <Text style={styles.linkButtonText}>Voltar ao texto padrão</Text>
+            </TouchableOpacity>
+          ) : null}
+
+          {canDelete ? (
+            <TouchableOpacity
+              style={styles.linkButton}
+              onPress={onDelete}
+              disabled={saving}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.linkButtonText, styles.deleteText]}>Apagar esta mensagem</Text>
+            </TouchableOpacity>
+          ) : null}
+        </ScrollView>
+      </View>
+    </Modal>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    marginTop: 12,
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  headerButton: {
+    minWidth: 88,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  headerCancel: {
+    color: colors.primary,
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  content: {
+    padding: 16,
   },
   label: {
+    marginTop: 14,
     marginBottom: 6,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: colors.text,
   },
-  input: {
-    minHeight: 120,
+  nameInput: {
+    minHeight: 48,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    backgroundColor: colors.inputBackground,
+    paddingHorizontal: 12,
+    fontSize: 16,
+    color: colors.text,
+  },
+  fixedUse: {
+    flexDirection: 'row',
+    gap: 8,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: 'rgba(165, 133, 102, 0.12)',
+  },
+  fixedUseText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.text,
+  },
+  useOption: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    marginBottom: 6,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    backgroundColor: colors.white,
+  },
+  useOptionSelected: {
+    borderColor: colors.primary,
+    backgroundColor: 'rgba(165, 133, 102, 0.08)',
+  },
+  useOptionText: {
+    flex: 1,
+  },
+  useOptionLabel: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  useOptionHint: {
+    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.darkGray,
+  },
+  textInput: {
+    minHeight: 140,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 8,
@@ -252,12 +398,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
-  previewLabel: {
-    marginTop: 14,
-    marginBottom: 6,
-    fontSize: 13,
-    color: colors.darkGray,
-  },
   // Lembra o balao de mensagem enviada do WhatsApp.
   previewBubble: {
     alignSelf: 'flex-end',
@@ -274,8 +414,8 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   saveButton: {
-    marginTop: 14,
-    minHeight: 48,
+    marginTop: 18,
+    minHeight: 50,
     borderRadius: 8,
     backgroundColor: colors.primary,
     alignItems: 'center',
@@ -286,25 +426,23 @@ const styles = StyleSheet.create({
   },
   saveButtonText: {
     color: colors.white,
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
   },
-  warningText: {
-    marginTop: 6,
-    fontSize: 12,
-    color: colors.error,
-  },
-  restoreButton: {
+  linkButton: {
     marginTop: 6,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  restoreButtonText: {
+  linkButtonText: {
     color: colors.primary,
     fontSize: 14,
     fontWeight: '700',
     textDecorationLine: 'underline',
+  },
+  deleteText: {
+    color: colors.error,
   },
 });
 

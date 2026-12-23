@@ -4,6 +4,7 @@ import {
   Alert,
   FlatList,
   Linking,
+  Modal,
   RefreshControl,
   StyleSheet,
   Text,
@@ -39,7 +40,8 @@ import {
   getUndoConfirmationState,
   getWeekdayName,
   hasWhatsAppPhone,
-  resolveConfirmationTemplate,
+  pickTemplateForAppointment,
+  resolveConfirmationTemplates,
   selectConfirmableAppointments,
   summarizeConfirmations,
 } from './whatsappConfirmation';
@@ -100,7 +102,16 @@ const ConfirmAppointmentsScreen = () => {
   const insets = useSafeAreaInsets();
   const topPadding = useScreenTopPadding();
   const settings = useAccountSettings();
-  const template = resolveConfirmationTemplate(settings);
+  // Varias mensagens: a de domicilio sai sozinha para atendimento a domicilio,
+  // a padrao para o resto, e ela troca na hora se quiser (fica so nesta tela).
+  const templates = resolveConfirmationTemplates(settings);
+  const [chosenTemplateIds, setChosenTemplateIds] = useState({});
+  const [templatePickerFor, setTemplatePickerFor] = useState(null);
+
+  const getTemplateFor = (appointment) => (
+    templates.find((item) => item.id === chosenTemplateIds[appointment.id])
+    || pickTemplateForAppointment(templates, appointment)
+  );
 
   // "Hoje" congelado na abertura, como na Agenda.
   const todayRef = useRef(startOfLocalDay(new Date()));
@@ -193,7 +204,7 @@ const ConfirmAppointmentsScreen = () => {
   // Marca como enviada antes de abrir o WhatsApp: com o app em segundo plano,
   // a gravacao poderia ficar presa ate ela voltar.
   const handleSend = async (appointment) => {
-    const message = fillConfirmationMessage(template, appointment);
+    const message = fillConfirmationMessage(getTemplateFor(appointment)?.text, appointment);
     const url = buildConfirmationWhatsAppUrl(appointment.clientPhone, message);
 
     if (!url) {
@@ -359,6 +370,23 @@ const ConfirmAppointmentsScreen = () => {
         <Text style={styles.cardServices} numberOfLines={2}>
           {formatServiceList(getConfirmationServiceNames(item)) || 'Serviço'}
         </Text>
+        {templates.length > 1 && status !== 'confirmed' ? (
+          <View style={styles.templateRow}>
+            <Ionicons name="chatbubble-ellipses-outline" size={16} color={colors.darkGray} />
+            <Text style={styles.templateText} numberOfLines={1}>
+              Mensagem: <Text style={styles.templateName}>{getTemplateFor(item)?.name}</Text>
+            </Text>
+            <TouchableOpacity
+              style={styles.templateChangeButton}
+              onPress={() => setTemplatePickerFor(item)}
+              disabled={busyId !== null || refreshing}
+              accessibilityRole="button"
+              accessibilityLabel={`Trocar a mensagem de ${item.clientName || 'cliente'}`}
+            >
+              <Text style={styles.linkButtonText}>Trocar</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
         {renderActions(item)}
       </View>
     );
@@ -465,7 +493,7 @@ const ConfirmAppointmentsScreen = () => {
         renderItem={renderItem}
         ListHeaderComponent={renderHeader}
         ListEmptyComponent={renderEmpty}
-        extraData={`${busyId}-${refreshing}`}
+        extraData={{ busyId, refreshing, chosenTemplateIds, templates }}
         contentContainerStyle={[styles.listContent, { paddingBottom: 24 + insets.bottom }]}
         refreshControl={isSaving ? undefined : (
           <RefreshControl
@@ -474,6 +502,58 @@ const ConfirmAppointmentsScreen = () => {
           />
         )}
       />
+
+      {/* Escolher outra mensagem para uma cliente. Vale so nesta tela. */}
+      <Modal
+        visible={templatePickerFor !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTemplatePickerFor(null)}
+      >
+        <View style={styles.pickerOverlay}>
+          <View style={[styles.pickerSheet, { paddingBottom: 16 + insets.bottom }]}>
+            <Text style={styles.pickerTitle}>
+              Mensagem para {templatePickerFor?.clientName || 'a cliente'}
+            </Text>
+            {templatePickerFor ? templates.map((template) => {
+              const isSelected = getTemplateFor(templatePickerFor)?.id === template.id;
+
+              return (
+                <TouchableOpacity
+                  key={template.id}
+                  style={[styles.pickerOption, isSelected && styles.pickerOptionSelected]}
+                  onPress={() => {
+                    setChosenTemplateIds((current) => ({ ...current, [templatePickerFor.id]: template.id }));
+                    setTemplatePickerFor(null);
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: isSelected }}
+                  accessibilityLabel={`Mensagem ${template.name}`}
+                >
+                  <Ionicons
+                    name={isSelected ? 'radio-button-on' : 'radio-button-off'}
+                    size={22}
+                    color={colors.primary}
+                  />
+                  <View style={styles.pickerOptionText}>
+                    <Text style={styles.pickerOptionName}>{template.name}</Text>
+                    <Text style={styles.pickerOptionPreview} numberOfLines={2}>
+                      {fillConfirmationMessage(template.text, templatePickerFor)}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              );
+            }) : null}
+            <TouchableOpacity
+              style={styles.pickerCancel}
+              onPress={() => setTemplatePickerFor(null)}
+              accessibilityRole="button"
+            >
+              <Text style={styles.linkButtonText}>Cancelar</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -654,6 +734,79 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     textDecorationLine: 'underline',
+  },
+  templateRow: {
+    marginTop: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  templateText: {
+    flex: 1,
+    fontSize: 13,
+    color: colors.darkGray,
+  },
+  templateName: {
+    fontWeight: '700',
+    color: colors.text,
+  },
+  templateChangeButton: {
+    minHeight: 44,
+    minWidth: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickerOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: colors.overlay,
+  },
+  pickerSheet: {
+    backgroundColor: colors.white,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingTop: 16,
+    paddingHorizontal: 16,
+  },
+  pickerTitle: {
+    marginBottom: 10,
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  pickerOption: {
+    minHeight: 56,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+  },
+  pickerOptionSelected: {
+    borderColor: colors.primary,
+    backgroundColor: 'rgba(165, 133, 102, 0.08)',
+  },
+  pickerOptionText: {
+    flex: 1,
+  },
+  pickerOptionName: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  pickerOptionPreview: {
+    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.darkGray,
+  },
+  pickerCancel: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   noPhoneRow: {
     marginTop: 10,

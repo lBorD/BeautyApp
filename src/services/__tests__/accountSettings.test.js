@@ -46,6 +46,7 @@ describe('preferencias da conta', () => {
       monthProgressEnabled: true,
       whatsappConfirmationEnabled: false,
       whatsappConfirmationTemplate: '',
+      whatsappConfirmationTemplates: [],
     });
   });
 
@@ -64,7 +65,20 @@ describe('preferencias da conta', () => {
       monthProgressEnabled: true,
       whatsappConfirmationEnabled: false,
       whatsappConfirmationTemplate: '',
+      whatsappConfirmationTemplates: [],
     });
+  });
+
+  it('as varias mensagens sao lista; outro tipo cai na lista vazia', () => {
+    const { store } = loadModules();
+    const list = [{ id: 'padrao', name: 'Studio', text: 'Oi', use: 'default' }];
+
+    expect(store.normalizeAccountSettings({ whatsappConfirmationTemplates: list }).whatsappConfirmationTemplates)
+      .toEqual(list);
+    expect(store.normalizeAccountSettings({ whatsappConfirmationTemplates: 'x' }).whatsappConfirmationTemplates)
+      .toEqual([]);
+    expect(store.normalizeAccountSettings({ whatsappConfirmationTemplates: { a: 1 } }).whatsappConfirmationTemplates)
+      .toEqual([]);
   });
 
   it('a confirmacao pelo WhatsApp nasce desligada e a mensagem e texto', () => {
@@ -145,6 +159,7 @@ describe('preferencias da conta', () => {
       monthProgressEnabled: true,
       whatsappConfirmationEnabled: false,
       whatsappConfirmationTemplate: '',
+      whatsappConfirmationTemplates: [],
     });
   });
 
@@ -167,6 +182,7 @@ describe('preferencias da conta', () => {
       monthProgressEnabled: true,
       whatsappConfirmationEnabled: false,
       whatsappConfirmationTemplate: '',
+      whatsappConfirmationTemplates: [],
     });
   });
 
@@ -235,6 +251,7 @@ describe('preferencias da conta', () => {
       monthProgressEnabled: true,
       whatsappConfirmationEnabled: false,
       whatsappConfirmationTemplate: '',
+      whatsappConfirmationTemplates: [],
     });
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   });

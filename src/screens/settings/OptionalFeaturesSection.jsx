@@ -13,7 +13,7 @@ import colors from '../../constants/colors';
 import useAccountSettings from '../../hooks/useAccountSettings';
 import { changeAccountSetting, refreshAccountSettings } from '../../services/accountSettings';
 import { isSessionExpiredError } from '../../services/sessionManager';
-import ConfirmationMessageEditor from './ConfirmationMessageEditor';
+import ConfirmationMessagesManager from './ConfirmationMessagesManager';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import { FEATURE_GROUPS, getGroupSummary } from './optionalFeatureGroups';
 
@@ -149,9 +149,9 @@ const OptionalFeaturesSection = () => {
               )}
 
               {feature.key === 'whatsappConfirmationEnabled' && settings.whatsappConfirmationEnabled && (
-                <ConfirmationMessageEditor
-                  disabled={savingKey !== null && savingKey !== 'whatsappConfirmationTemplate'}
-                  onSavingChange={(isSaving) => setSavingKey(isSaving ? 'whatsappConfirmationTemplate' : null)}
+                <ConfirmationMessagesManager
+                  disabled={savingKey !== null && savingKey !== 'whatsappConfirmationTemplates'}
+                  onSavingChange={(isSaving) => setSavingKey(isSaving ? 'whatsappConfirmationTemplates' : null)}
                 />
               )}
             </React.Fragment>
