@@ -228,3 +228,138 @@ describe('entrada pela Agenda', () => {
     expect(getConfirmationEntrySectionKey([], '2026-12-18')).toBeNull();
   });
 });
+
+describe('varias mensagens', () => {
+  const {
+    TEMPLATE_USE_OPTIONS,
+    createTemplateId,
+    getDefaultTextForUse,
+    getTemplateUseOptions,
+    pickTemplateForAppointment,
+    removeTemplateFromList,
+    resolveConfirmationTemplates,
+    saveTemplateInList,
+  } = require('../whatsappConfirmation');
+
+  // Nomes dados por ela: o app nao impoe nenhum.
+  const studio = { id: 'padrao', name: 'Studio', text: 'Oi [Nome]', use: 'default' };
+  const home = { id: 'domicilio', name: 'Domicílio', text: 'Chego [Dia]', use: 'home' };
+  const lash = { id: 'msg-1', name: 'Lash', text: 'Venha sem rímel', use: null };
+
+  it('sem lista salva vem uma mensagem so, a padrao, com o texto que ela ja tinha', () => {
+    expect(resolveConfirmationTemplates({ whatsappConfirmationTemplate: 'Meu texto [Nome]' })).toEqual([
+      { id: 'padrao', name: 'Padrão', text: 'Meu texto [Nome]', use: 'default' },
+    ]);
+    expect(resolveConfirmationTemplates({})).toEqual([
+      { id: 'padrao', name: 'Padrão', text: DEFAULT_CONFIRMATION_TEMPLATE, use: 'default' },
+    ]);
+  });
+
+  it('usa a lista salva quando ela tem a padrao', () => {
+    expect(resolveConfirmationTemplates({ whatsappConfirmationTemplates: [studio, lash] })).toEqual([studio, lash]);
+  });
+
+  it('lista salva sem padrao cai na mensagem padrao', () => {
+    expect(resolveConfirmationTemplates({ whatsappConfirmationTemplates: [lash] }).map((item) => item.id))
+      .toEqual(['padrao']);
+  });
+
+  it('a opcao de domicilio so aparece para quem usa domicilio', () => {
+    const uses = (options) => options.map((option) => option.use);
+
+    expect(uses(getTemplateUseOptions({ homeServiceEnabled: false }))).toEqual(['default', null]);
+    expect(uses(getTemplateUseOptions({ homeServiceEnabled: true }))).toEqual(['default', 'home', null]);
+    // Desligou o domicilio depois: a mensagem que ja tinha o papel ainda mostra
+    // a opcao, para ela poder tirar.
+    expect(uses(getTemplateUseOptions({ homeServiceEnabled: false, currentUse: 'home' })))
+      .toEqual(['default', 'home', null]);
+    expect(getTemplateUseOptions()).toHaveLength(TEMPLATE_USE_OPTIONS.length - 1);
+  });
+
+  it('a domicilio usa a mensagem de domicilio; o resto, a padrao', () => {
+    expect(pickTemplateForAppointment([studio, home], { isHomeService: true })).toBe(home);
+    expect(pickTemplateForAppointment([studio, home], { isHomeService: false })).toBe(studio);
+    expect(pickTemplateForAppointment([studio, lash], { isHomeService: true })).toBe(studio);
+    expect(pickTemplateForAppointment([], {})).toBeNull();
+  });
+
+  it('mensagem nova entra no fim', () => {
+    const { templates } = saveTemplateInList([studio, home], { id: 'msg-2', name: ' Retoque ', text: ' Oi ', use: null });
+
+    expect(templates).toEqual([studio, home, { id: 'msg-2', name: 'Retoque', text: 'Oi', use: null }]);
+  });
+
+  it('escolher outra como padrao tira o papel da antiga', () => {
+    const { templates } = saveTemplateInList([studio, home, lash], { ...lash, use: 'default' });
+
+    expect(templates).toEqual([{ ...studio, use: null }, home, { ...lash, use: 'default' }]);
+  });
+
+  it('escolher outra como domicilio tira o papel da antiga', () => {
+    const { templates } = saveTemplateInList([studio, home, lash], { ...lash, use: 'home' });
+
+    expect(templates.map((item) => [item.id, item.use])).toEqual([
+      ['padrao', 'default'],
+      ['domicilio', null],
+      ['msg-1', 'home'],
+    ]);
+  });
+
+  it.each([
+    ['sem nome', { ...lash, name: '  ' }, 'Dê um nome para a mensagem.'],
+    ['sem texto', { ...lash, text: '' }, 'A mensagem não pode ficar vazia.'],
+    ['nome longo', { ...lash, name: 'a'.repeat(41) }, 'O nome pode ter até 40 letras.'],
+  ])('recusa mensagem %s', (_label, template, error) => {
+    expect(saveTemplateInList([studio, lash], template)).toEqual({ error });
+  });
+
+  it('a padrao nao deixa de ser padrao pela edicao', () => {
+    expect(saveTemplateInList([studio, home], { ...studio, use: null }).error).toMatch(/Sempre precisa ter/);
+  });
+
+  it('no maximo 5 mensagens', () => {
+    const five = [studio, home, lash, { ...lash, id: 'a' }, { ...lash, id: 'b' }];
+    expect(saveTemplateInList(five, { id: 'c', name: 'Nova', text: 'Oi', use: null }).error)
+      .toBe('Dá para ter até 5 mensagens.');
+    expect(saveTemplateInList(five, { ...lash, text: 'Editada' }).templates).toHaveLength(5);
+  });
+
+  it('apaga mensagem, menos a padrao', () => {
+    expect(removeTemplateFromList([studio, home, lash], 'msg-1').templates).toEqual([studio, home]);
+    expect(removeTemplateFromList([studio, home], 'padrao').error).toMatch(/não pode ser apagada/);
+  });
+
+  it('so a mensagem padrao tem texto do app para voltar', () => {
+    expect(getDefaultTextForUse('default')).toBe(DEFAULT_CONFIRMATION_TEMPLATE);
+    expect(getDefaultTextForUse('home')).toBeNull();
+    expect(getDefaultTextForUse(null)).toBeNull();
+  });
+
+  it('id novo nao repete e segue o formato da API', () => {
+    const id = createTemplateId([{ id: 'msg-abc' }], 1700000000000);
+    expect(id).toMatch(/^[a-z0-9-]{1,40}$/);
+    expect(createTemplateId([{ id }], 1700000000000)).not.toBe(id);
+  });
+});
+
+describe('compatibilidade com a mensagem unica antiga', () => {
+  const { buildTemplatesChanges } = require('../whatsappConfirmation');
+
+  it('grava junto o texto da mensagem padrao', () => {
+    const templates = [
+      { id: 'domicilio', name: 'Domicílio', text: 'Chego [Dia]', use: 'home' },
+      { id: 'padrao', name: 'Studio', text: ' Te espero [Dia] ', use: 'default' },
+    ];
+
+    expect(buildTemplatesChanges(templates)).toEqual({
+      whatsappConfirmationTemplates: templates,
+      whatsappConfirmationTemplate: 'Te espero [Dia]',
+    });
+  });
+
+  it('a padrao com o texto do app grava vazio, como o app 1.11', () => {
+    expect(buildTemplatesChanges([
+      { id: 'padrao', name: 'Studio', text: DEFAULT_CONFIRMATION_TEMPLATE, use: 'default' },
+    ]).whatsappConfirmationTemplate).toBe('');
+  });
+});
