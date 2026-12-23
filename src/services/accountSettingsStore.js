@@ -20,8 +20,8 @@ export const DEFAULT_ACCOUNT_SETTINGS = Object.freeze({
   // "a mensagem padrao do app" (ver calendar/whatsappConfirmation.js).
   whatsappConfirmationEnabled: false,
   whatsappConfirmationTemplate: '',
-  // Varias mensagens (lBorD/api#85, ampliacao). Lista vazia = Studio e
-  // Domicilio padrao do app (ver resolveConfirmationTemplates).
+  // Varias mensagens (lBorD/api#85, ampliacao). Lista vazia = so a mensagem
+  // padrao do app (ver resolveConfirmationTemplates).
   whatsappConfirmationTemplates: Object.freeze([]),
 });
 

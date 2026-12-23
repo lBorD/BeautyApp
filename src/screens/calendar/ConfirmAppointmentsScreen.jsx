@@ -103,8 +103,9 @@ const ConfirmAppointmentsScreen = () => {
   const insets = useSafeAreaInsets();
   const topPadding = useScreenTopPadding();
   const settings = useAccountSettings();
-  // Varias mensagens: a de domicilio sai sozinha para atendimento a domicilio,
-  // a padrao para o resto, e ela troca na hora se quiser (fica so nesta tela).
+  // Varias mensagens: a marcada para domicilio (se ela tiver uma) sai sozinha
+  // no atendimento a domicilio, a padrao no resto, e ela troca na hora se
+  // quiser (fica so nesta tela).
   const templates = resolveConfirmationTemplates(settings);
   const [chosenTemplateIds, setChosenTemplateIds] = useState({});
   // `appointment` fica guardado ao fechar: o painel some com o fade sem

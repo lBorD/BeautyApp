@@ -116,26 +116,36 @@ export const toStoredConfirmationTemplate = (text) => {
 };
 
 // ---------------------------------------------------------------------------
-// Varias mensagens (#159, ampliacao de 2026-12-23): a dona tem um padrao para o
-// studio, outro para domicilio, e pode criar mais. Mesmas regras da API
-// (lBorD/api#85, `whatsappConfirmationTemplates`).
+// Varias mensagens (#159, ampliacao de 2026-12-23): a dona decide quantas
+// mensagens tem e o nome de cada uma. O app comeca com uma so, a padrao. Mesmas
+// regras da API (lBorD/api#85, `whatsappConfirmationTemplates`).
 //
-// `use`: 'default' = atendimento no studio e todo o resto (sempre ha uma);
-// 'home' = atendimento a domicilio; null = so quando ela escolher na hora.
-
-export const DEFAULT_HOME_CONFIRMATION_TEMPLATE = 'Oi, [Nome]! Tudo bem? Passando para confirmar seu atendimento de [Procedimentos] aí na sua casa [Dia], às [Horário]. Posso confirmar? 😊';
+// `use`: 'default' = vale para todo atendimento (sempre ha uma);
+// 'home' = sai sozinha no atendimento a domicilio; null = so quando ela
+// escolher na hora.
 
 export const MAX_CONFIRMATION_TEMPLATES = 5;
 export const CONFIRMATION_TEMPLATE_NAME_MAX_LENGTH = 40;
 
+// Nome da primeira mensagem, que ela pode trocar.
+export const DEFAULT_CONFIRMATION_TEMPLATE_NAME = 'Padrão';
+
 export const TEMPLATE_USE_OPTIONS = [
-  { use: 'default', label: 'Atendimentos no studio', hint: 'É a mensagem padrão: vale para tudo que não tem outra.' },
-  { use: 'home', label: 'Atendimentos a domicílio', hint: 'Usada sozinha quando o atendimento está marcado como a domicílio.' },
+  { use: 'default', label: 'Todos os atendimentos (padrão)', hint: 'Vale para todo atendimento que não tiver outra mensagem.' },
+  { use: 'home', label: 'Atendimentos a domicílio', hint: 'Vai sozinha quando o atendimento está marcado como a domicílio.' },
   { use: null, label: 'Só quando eu escolher', hint: 'Você troca para ela na hora de enviar.' },
 ];
 
 export const getTemplateUseLabel = (use) => (
   TEMPLATE_USE_OPTIONS.find((option) => option.use === use)?.label || TEMPLATE_USE_OPTIONS[2].label
+);
+
+// As opcoes de "Usar para". A de domicilio so aparece para quem usa domicilio,
+// ou para a mensagem que ja esta nesse papel (para ela poder tirar).
+export const getTemplateUseOptions = ({ homeServiceEnabled = false, currentUse = null } = {}) => (
+  TEMPLATE_USE_OPTIONS.filter((option) => (
+    option.use !== 'home' || homeServiceEnabled || currentUse === 'home'
+  ))
 );
 
 const isValidTemplate = (item) => Boolean(
@@ -145,8 +155,8 @@ const isValidTemplate = (item) => Boolean(
   && typeof item.text === 'string' && item.text.trim()
 );
 
-// As mensagens da conta. Sem lista salva, vem o par padrao: "Studio" (com o
-// texto unico que ela ja tinha salvo, se houver) e "Domicilio".
+// As mensagens da conta. Sem lista salva, vem uma so, a padrao, com o texto
+// unico que ela ja tinha salvo (se houver). As outras, ela cria.
 export const resolveConfirmationTemplates = (settings) => {
   const stored = Array.isArray(settings?.whatsappConfirmationTemplates)
     ? settings.whatsappConfirmationTemplates.filter(isValidTemplate)
@@ -157,8 +167,12 @@ export const resolveConfirmationTemplates = (settings) => {
   }
 
   return [
-    { id: 'padrao', name: 'Studio', text: resolveConfirmationTemplate(settings), use: 'default' },
-    { id: 'domicilio', name: 'Domicílio', text: DEFAULT_HOME_CONFIRMATION_TEMPLATE, use: 'home' },
+    {
+      id: 'padrao',
+      name: DEFAULT_CONFIRMATION_TEMPLATE_NAME,
+      text: resolveConfirmationTemplate(settings),
+      use: 'default',
+    },
   ];
 };
 
@@ -170,15 +184,9 @@ export const pickTemplateForAppointment = (templates, appointment) => {
   return home || list.find((item) => item.use === 'default') || list[0] || null;
 };
 
-// Texto padrao de cada uso, para o "Voltar ao texto padrao". `null` para
-// mensagem criada por ela, que nao tem padrao.
-export const getDefaultTextForUse = (use) => {
-  if (use === 'default') {
-    return DEFAULT_CONFIRMATION_TEMPLATE;
-  }
-
-  return use === 'home' ? DEFAULT_HOME_CONFIRMATION_TEMPLATE : null;
-};
+// Texto do "Voltar ao texto padrao": so a mensagem padrao tem um. As outras
+// sao dela, sem texto do app.
+export const getDefaultTextForUse = (use) => (use === 'default' ? DEFAULT_CONFIRMATION_TEMPLATE : null);
 
 export const createTemplateId = (templates, now = Date.now()) => {
   const ids = new Set((templates || []).map((item) => item.id));
@@ -221,7 +229,7 @@ export const saveTemplateInList = (templates, template) => {
   }
 
   if (current?.use === 'default' && use !== 'default') {
-    return { error: 'Sempre precisa ter uma mensagem para o studio. Para trocar, escolha outra mensagem como a do studio.' };
+    return { error: 'Sempre precisa ter uma mensagem padrão. Para trocar, escolha outra mensagem como a padrão.' };
   }
 
   if (!current && list.length >= MAX_CONFIRMATION_TEMPLATES) {
@@ -241,14 +249,14 @@ export const saveTemplateInList = (templates, template) => {
 };
 
 // O que gravar junto com a lista: a mensagem unica antiga
-// (`whatsappConfirmationTemplate`) acompanha a do studio. Assim o app 1.11.x, ou
+// (`whatsappConfirmationTemplate`) acompanha a padrao. Assim o app 1.11.x, ou
 // um rollback do OTA para ele, manda o texto atual, e nao o de antes da lista.
 export const buildTemplatesChanges = (templates) => {
-  const studio = (templates || []).find((item) => item.use === 'default');
+  const main = (templates || []).find((item) => item.use === 'default');
 
   return {
     whatsappConfirmationTemplates: templates,
-    whatsappConfirmationTemplate: toStoredConfirmationTemplate(studio?.text),
+    whatsappConfirmationTemplate: toStoredConfirmationTemplate(main?.text),
   };
 };
 
@@ -262,7 +270,7 @@ export const removeTemplateFromList = (templates, id) => {
   }
 
   if (target.use === 'default') {
-    return { error: 'A mensagem do studio não pode ser apagada. Você pode mudar o texto dela.' };
+    return { error: 'A mensagem padrão não pode ser apagada. Você pode mudar o nome e o texto dela.' };
   }
 
   return { templates: list.filter((item) => item.id !== id) };

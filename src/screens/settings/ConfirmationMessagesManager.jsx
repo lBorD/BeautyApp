@@ -23,9 +23,9 @@ import {
 } from '../calendar/whatsappConfirmation';
 import ConfirmationMessageEditor from './ConfirmationMessageEditor';
 
-// Mensagens de confirmacao pelo WhatsApp (#159): uma para o studio, outra
-// para domicilio e as que ela criar. Fica logo abaixo do interruptor e so
-// aparece com o recurso ligado.
+// Mensagens de confirmacao pelo WhatsApp (#159): comeca com uma, a padrao, e
+// ela cria quantas quiser (ate 5), com o nome que quiser. Fica logo abaixo do
+// interruptor e so aparece com o recurso ligado.
 //
 // `disabled`: um interruptor dos opcionais esta salvando. `onSavingChange`
 // avisa a secao enquanto a lista salva, para os interruptores esperarem: a API
@@ -111,7 +111,7 @@ const ConfirmationMessagesManager = ({ disabled = false, onSavingChange }) => {
         {saving ? <ActivityIndicator size="small" color={colors.primary} /> : null}
       </View>
       <Text style={styles.helper}>
-        O app escolhe sozinho pelo tipo de atendimento. Na hora de enviar, você pode trocar.
+        A padrão vale para todos os atendimentos. Crie outras com o nome que quiser e escolha qual vai na hora de enviar.
       </Text>
 
       {templates.map((template) => (
@@ -154,6 +154,7 @@ const ConfirmationMessagesManager = ({ disabled = false, onSavingChange }) => {
         template={editing}
         saving={saving}
         canDelete={Boolean(editing && !editing.isNew && editing.use !== 'default')}
+        homeServiceEnabled={settings.homeServiceEnabled}
         onCancel={() => setEditing(null)}
         onSave={handleSave}
         onDelete={handleDelete}

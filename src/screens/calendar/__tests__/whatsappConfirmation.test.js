@@ -231,34 +231,49 @@ describe('entrada pela Agenda', () => {
 
 describe('varias mensagens', () => {
   const {
-    DEFAULT_HOME_CONFIRMATION_TEMPLATE,
+    TEMPLATE_USE_OPTIONS,
     createTemplateId,
     getDefaultTextForUse,
+    getTemplateUseOptions,
     pickTemplateForAppointment,
     removeTemplateFromList,
     resolveConfirmationTemplates,
     saveTemplateInList,
   } = require('../whatsappConfirmation');
 
+  // Nomes dados por ela: o app nao impoe nenhum.
   const studio = { id: 'padrao', name: 'Studio', text: 'Oi [Nome]', use: 'default' };
   const home = { id: 'domicilio', name: 'Domicílio', text: 'Chego [Dia]', use: 'home' };
   const lash = { id: 'msg-1', name: 'Lash', text: 'Venha sem rímel', use: null };
 
-  it('sem lista salva vem Studio e Domicilio, aproveitando o texto que ela ja tinha', () => {
+  it('sem lista salva vem uma mensagem so, a padrao, com o texto que ela ja tinha', () => {
     expect(resolveConfirmationTemplates({ whatsappConfirmationTemplate: 'Meu texto [Nome]' })).toEqual([
-      { id: 'padrao', name: 'Studio', text: 'Meu texto [Nome]', use: 'default' },
-      { id: 'domicilio', name: 'Domicílio', text: DEFAULT_HOME_CONFIRMATION_TEMPLATE, use: 'home' },
+      { id: 'padrao', name: 'Padrão', text: 'Meu texto [Nome]', use: 'default' },
     ]);
-    expect(resolveConfirmationTemplates({})[0].text).toBe(DEFAULT_CONFIRMATION_TEMPLATE);
+    expect(resolveConfirmationTemplates({})).toEqual([
+      { id: 'padrao', name: 'Padrão', text: DEFAULT_CONFIRMATION_TEMPLATE, use: 'default' },
+    ]);
   });
 
   it('usa a lista salva quando ela tem a padrao', () => {
     expect(resolveConfirmationTemplates({ whatsappConfirmationTemplates: [studio, lash] })).toEqual([studio, lash]);
   });
 
-  it('lista salva sem padrao cai no par padrao', () => {
+  it('lista salva sem padrao cai na mensagem padrao', () => {
     expect(resolveConfirmationTemplates({ whatsappConfirmationTemplates: [lash] }).map((item) => item.id))
-      .toEqual(['padrao', 'domicilio']);
+      .toEqual(['padrao']);
+  });
+
+  it('a opcao de domicilio so aparece para quem usa domicilio', () => {
+    const uses = (options) => options.map((option) => option.use);
+
+    expect(uses(getTemplateUseOptions({ homeServiceEnabled: false }))).toEqual(['default', null]);
+    expect(uses(getTemplateUseOptions({ homeServiceEnabled: true }))).toEqual(['default', 'home', null]);
+    // Desligou o domicilio depois: a mensagem que ja tinha o papel ainda mostra
+    // a opcao, para ela poder tirar.
+    expect(uses(getTemplateUseOptions({ homeServiceEnabled: false, currentUse: 'home' })))
+      .toEqual(['default', 'home', null]);
+    expect(getTemplateUseOptions()).toHaveLength(TEMPLATE_USE_OPTIONS.length - 1);
   });
 
   it('a domicilio usa a mensagem de domicilio; o resto, a padrao', () => {
@@ -314,9 +329,9 @@ describe('varias mensagens', () => {
     expect(removeTemplateFromList([studio, home], 'padrao').error).toMatch(/não pode ser apagada/);
   });
 
-  it('texto padrao so para studio e domicilio', () => {
+  it('so a mensagem padrao tem texto do app para voltar', () => {
     expect(getDefaultTextForUse('default')).toBe(DEFAULT_CONFIRMATION_TEMPLATE);
-    expect(getDefaultTextForUse('home')).toBe(DEFAULT_HOME_CONFIRMATION_TEMPLATE);
+    expect(getDefaultTextForUse('home')).toBeNull();
     expect(getDefaultTextForUse(null)).toBeNull();
   });
 
@@ -330,7 +345,7 @@ describe('varias mensagens', () => {
 describe('compatibilidade com a mensagem unica antiga', () => {
   const { buildTemplatesChanges } = require('../whatsappConfirmation');
 
-  it('grava junto o texto da mensagem do studio', () => {
+  it('grava junto o texto da mensagem padrao', () => {
     const templates = [
       { id: 'domicilio', name: 'Domicílio', text: 'Chego [Dia]', use: 'home' },
       { id: 'padrao', name: 'Studio', text: ' Te espero [Dia] ', use: 'default' },
@@ -342,7 +357,7 @@ describe('compatibilidade com a mensagem unica antiga', () => {
     });
   });
 
-  it('studio com o texto padrao grava vazio, como o app 1.11', () => {
+  it('a padrao com o texto do app grava vazio, como o app 1.11', () => {
     expect(buildTemplatesChanges([
       { id: 'padrao', name: 'Studio', text: DEFAULT_CONFIRMATION_TEMPLATE, use: 'default' },
     ]).whatsappConfirmationTemplate).toBe('');

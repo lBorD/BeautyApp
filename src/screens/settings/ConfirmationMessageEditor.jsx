@@ -17,9 +17,9 @@ import {
   CONFIRMATION_FIELDS,
   CONFIRMATION_TEMPLATE_MAX_LENGTH,
   CONFIRMATION_TEMPLATE_NAME_MAX_LENGTH,
-  TEMPLATE_USE_OPTIONS,
   fillConfirmationMessage,
   getDefaultTextForUse,
+  getTemplateUseOptions,
 } from '../calendar/whatsappConfirmation';
 
 // Atendimento de exemplo da previa: amanha as 14h.
@@ -46,6 +46,7 @@ const ConfirmationMessageEditor = ({
   template,
   saving = false,
   canDelete = false,
+  homeServiceEnabled = false,
   onCancel,
   onSave,
   onDelete,
@@ -70,9 +71,10 @@ const ConfirmationMessageEditor = ({
     return null;
   }
 
-  const isStudioTemplate = template.use === 'default';
+  const isDefaultTemplate = template.use === 'default';
   const isDirty = name !== (template.name || '') || text !== (template.text || '') || use !== (template.use ?? null);
   const defaultText = getDefaultTextForUse(use);
+  const useOptions = getTemplateUseOptions({ homeServiceEnabled, currentUse: template.use ?? null });
   const preview = fillConfirmationMessage(text, previewAppointment);
 
   const insertField = (token) => {
@@ -167,16 +169,16 @@ const ConfirmationMessageEditor = ({
           />
 
           <Text style={styles.label}>Usar para</Text>
-          {isStudioTemplate ? (
+          {isDefaultTemplate ? (
             <View style={styles.fixedUse}>
               <Ionicons name="star" size={16} color={colors.primary} />
               <Text style={styles.fixedUseText}>
-                Atendimentos no studio. É a mensagem padrão; para trocar, escolha outra mensagem como a do studio.
+                Todos os atendimentos. É a mensagem padrão; para trocar, escolha outra mensagem como a padrão.
               </Text>
             </View>
           ) : (
             <View accessibilityRole="radiogroup">
-              {TEMPLATE_USE_OPTIONS.map((option) => {
+              {useOptions.map((option) => {
                 const isSelected = use === option.use;
 
                 return (
