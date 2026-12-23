@@ -568,14 +568,19 @@ const AgendaScreen = () => {
   // O resumo do topo acompanha o que esta na tela, nao a janela carregada.
   const windowSummary = useMemo(() => summarizeAgendaSections(sections), [sections]);
 
-  // O botao "Confirmar no WhatsApp" vai no proximo dia com atendimento
-  // agendado que esta na tela: em geral amanha, num sabado pode ser a segunda.
-  // Usa o hoje de verdade, e nao o `todayRef`: com o app aberto de um dia para
-  // o outro, o botao iria para um dia que ja chegou e ela mandaria "confirmar
-  // seu horario hoje" para quem ja foi atendida.
-  const confirmationEntryKey = canConfirmByWhatsApp
-    ? getConfirmationEntrySectionKey(sections, getLocalDateKey(new Date()))
-    : null;
+  // O botao redondo do WhatsApp (acima do "+") abre a confirmacao no proximo
+  // dia com atendimento agendado ja carregado: em geral amanha, num sabado pode
+  // ser a segunda. Sem nenhum, abre em amanha. Usa o hoje de verdade, e nao o
+  // `todayRef`: com o app aberto de um dia para o outro, abriria num dia que ja
+  // chegou e ela mandaria "confirmar seu horario hoje" para quem ja foi atendida.
+  const openConfirmAppointments = () => {
+    const now = new Date();
+    const dateKey = getConfirmationEntrySectionKey(allSections, getLocalDateKey(now))
+      || getLocalDateKey(addLocalDays(now, 1));
+
+    closeAppointmentActions();
+    navigation.navigate('ConfirmAppointments', { dateKey });
+  };
 
   // A confirmacao acontece em outra tela; a resposta dela chega aqui para o
   // card mostrar "Confirmada" sem recarregar a agenda.
@@ -1952,35 +1957,19 @@ const AgendaScreen = () => {
 
   const renderSectionHeader = ({ section }) => (
     <View style={styles.sectionHeader}>
-      <View style={styles.sectionHeaderRow}>
-        <View style={styles.sectionHeaderTitleRow}>
-          {section.relativeLabel && (
-            <View style={styles.sectionBadge}>
-              <Text style={styles.sectionBadgeText}>{section.relativeLabel}</Text>
-            </View>
-          )}
-          <Text style={styles.sectionTitle} numberOfLines={1}>
-            {formatSectionDate(section.date)}
-          </Text>
-        </View>
-        <Text style={styles.sectionMeta}>
-          {section.activeCount === 1 ? '1 atendimento' : `${section.activeCount} atendimentos`}
+      <View style={styles.sectionHeaderTitleRow}>
+        {section.relativeLabel && (
+          <View style={styles.sectionBadge}>
+            <Text style={styles.sectionBadgeText}>{section.relativeLabel}</Text>
+          </View>
+        )}
+        <Text style={styles.sectionTitle} numberOfLines={1}>
+          {formatSectionDate(section.date)}
         </Text>
       </View>
-      {section.key === confirmationEntryKey && (
-        <TouchableOpacity
-          style={styles.confirmEntryButton}
-          onPress={() => {
-            closeAppointmentActions();
-            navigation.navigate('ConfirmAppointments', { dateKey: section.key });
-          }}
-          accessibilityRole="button"
-          accessibilityLabel={`Confirmar no WhatsApp os atendimentos de ${formatSectionDate(section.date)}`}
-        >
-          <Ionicons name="logo-whatsapp" size={20} color={colors.white} />
-          <Text style={styles.confirmEntryText}>Confirmar no WhatsApp</Text>
-        </TouchableOpacity>
-      )}
+      <Text style={styles.sectionMeta}>
+        {section.activeCount === 1 ? '1 atendimento' : `${section.activeCount} atendimentos`}
+      </Text>
     </View>
   );
 
@@ -2248,7 +2237,14 @@ const AgendaScreen = () => {
           )}
           <TouchableOpacity style={styles.dayButton} onPress={openDayPicker}>
             <Ionicons name="calendar-outline" size={18} color={colors.primary} />
-            <Text style={styles.dayButtonText}>{formatDateLabel(selectedDate)}</Text>
+            <Text
+              style={styles.dayButtonText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
+              {formatSectionDate(selectedDate)}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -2295,10 +2291,12 @@ const AgendaScreen = () => {
         renderItem={renderAppointmentItem}
         renderSectionHeader={renderSectionHeader}
         stickySectionHeadersEnabled
-        extraData={`${expandedAppointmentId}-${statusAnimationAppointmentId}-${confirmationEntryKey}`}
+        extraData={`${expandedAppointmentId}-${statusAnimationAppointmentId}`}
         contentContainerStyle={[
           styles.listContainer,
-          { paddingBottom: 96 + bottomInset },
+          // Com o botao do WhatsApp em cima do "+", o ultimo card precisa de
+          // mais espaco para nao ficar atras dos dois.
+          { paddingBottom: (canConfirmByWhatsApp ? 160 : 96) + bottomInset },
         ]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         onScrollBeginDrag={closeAppointmentActions}
@@ -2308,6 +2306,17 @@ const AgendaScreen = () => {
         windowSize={10}
         alwaysBounceVertical
       />
+
+      {canConfirmByWhatsApp && (
+        <TouchableOpacity
+          style={[styles.whatsAppFab, { bottom: 16 + bottomInset + 56 + 14 }]}
+          onPress={openConfirmAppointments}
+          accessibilityRole="button"
+          accessibilityLabel="Confirmar atendimentos no WhatsApp"
+        >
+          <Ionicons name="logo-whatsapp" size={28} color={colors.white} />
+        </TouchableOpacity>
+      )}
 
       <TouchableOpacity style={[styles.fab, { bottom: 16 + bottomInset }]} onPress={openCreateModal}>
         <Ionicons name="add" size={28} color={colors.white} />
@@ -2680,6 +2689,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    // Com outro dia escolhido, o "Hoje" e a data longa encostavam no titulo.
+    gap: 12,
     marginBottom: 12,
   },
   title: {
@@ -2745,30 +2756,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     paddingTop: 6,
     paddingBottom: 8,
-  },
-  sectionHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-  },
-  // Entrada da confirmacao pelo WhatsApp (#159): botao grande e verde, para
-  // ser achado sem explicacao.
-  confirmEntryButton: {
-    marginTop: 8,
-    minHeight: 44,
-    borderRadius: 8,
-    // Verde escuro: texto branco acima de 4,5:1 (o verde do WhatsApp fica em 3:1).
-    backgroundColor: '#167A3B',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  confirmEntryText: {
-    color: colors.white,
-    fontSize: 15,
-    fontWeight: '700',
   },
   sectionHeaderTitleRow: {
     flex: 1,
@@ -3250,6 +3241,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
+    elevation: 3,
+    shadowColor: colors.black,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+  },
+  // Confirmacao pelo WhatsApp (#159): redondo, com o logo e o verde do
+  // WhatsApp, centralizado em cima do "+". O logo dispensa texto, e o leitor
+  // de tela le o rotulo.
+  whatsAppFab: {
+    position: 'absolute',
+    right: 26,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#25D366',
     elevation: 3,
     shadowColor: colors.black,
     shadowOffset: { width: 0, height: 2 },

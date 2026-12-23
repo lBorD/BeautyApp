@@ -14,52 +14,11 @@ import useAccountSettings from '../../hooks/useAccountSettings';
 import { changeAccountSetting, refreshAccountSettings } from '../../services/accountSettings';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import ConfirmationMessageEditor from './ConfirmationMessageEditor';
+import CollapsibleSection from '../../components/CollapsibleSection';
+import { FEATURE_GROUPS, getGroupSummary } from './optionalFeatureGroups';
 
 // Um grupo por tela (#150): a dona acha o recurso pela tela onde ele aparece.
-// O icone e o mesmo da aba.
-const FEATURE_GROUPS = [
-  {
-    key: 'agenda',
-    title: 'Agenda',
-    icon: 'calendar',
-    hint: 'Vale também para quem agenda com você.',
-    features: [
-      {
-        key: 'discountEnabled',
-        title: 'Desconto',
-        description: 'Aplicar desconto em R$ ou % ao agendar.',
-      },
-      {
-        key: 'flexibleDurationEnabled',
-        title: 'Duração flexível',
-        description: 'Ajustar o tempo de um atendimento sem mudar o serviço.',
-      },
-      {
-        key: 'homeServiceEnabled',
-        title: 'Atendimento a domicílio',
-        description: 'Marcar no agendamento quando é na casa da cliente. A agenda mostra um carrinho.',
-      },
-      {
-        key: 'whatsappConfirmationEnabled',
-        title: 'Confirmação pelo WhatsApp',
-        description: 'Mandar a confirmação do próximo dia com a mensagem pronta, cliente por cliente. Diferente dos outros, só aparece para você, porque abre o seu WhatsApp.',
-      },
-    ],
-  },
-  {
-    key: 'finance',
-    title: 'Financeiro',
-    icon: 'cash',
-    hint: 'Só você vê o Financeiro.',
-    features: [
-      {
-        key: 'monthProgressEnabled',
-        title: 'Faturado até aqui',
-        description: 'Mostrar quanto já foi feito no mês e quanto ainda falta.',
-      },
-    ],
-  },
-];
+// Cada grupo e retratil e comeca fechado (#159), para a tela nao ficar cheia.
 
 // Com a duracao flexivel ligada, a dona escolhe como ajustar o tempo.
 const DURATION_INPUT_OPTIONS = [
@@ -129,10 +88,14 @@ const OptionalFeaturesSection = () => {
 
       {FEATURE_GROUPS.map((group) => (
         <View key={group.key} style={styles.group}>
-          <View style={styles.groupHeader} accessibilityRole="header">
-            <Ionicons name={group.icon} size={16} color={colors.primary} />
-            <Text style={styles.groupTitle}>{group.title}</Text>
-          </View>
+          {/* keepMounted: fechar o grupo nao pode apagar a mensagem que ela
+              esta digitando e ainda nao salvou. */}
+          <CollapsibleSection
+            title={group.title}
+            icon={group.icon}
+            summary={getGroupSummary(group, settings)}
+            keepMounted
+          >
           <Text style={styles.groupHint}>{group.hint}</Text>
 
           {group.features.map((feature) => (
@@ -193,6 +156,7 @@ const OptionalFeaturesSection = () => {
               )}
             </React.Fragment>
           ))}
+          </CollapsibleSection>
         </View>
       ))}
     </View>
@@ -230,29 +194,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
-  // Cada grupo abre com o nome da tela numa faixa clara, para separar Agenda
-  // de Financeiro sem precisar ler as descricoes.
+  // Cada grupo e uma faixa clara com o nome da tela, que abre ao tocar
+  // (CollapsibleSection).
   group: {
-    marginTop: 18,
-  },
-  groupHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    backgroundColor: 'rgba(165, 133, 102, 0.12)',
-  },
-  groupTitle: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: colors.text,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
+    marginTop: 12,
   },
   groupHint: {
-    marginTop: 6,
+    marginTop: 10,
     fontSize: 12,
     lineHeight: 16,
     color: colors.darkGray,
