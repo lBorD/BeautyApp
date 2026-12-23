@@ -95,7 +95,13 @@ const ConfirmationMessageEditor = ({
   };
 
   const handleCancel = () => {
-    if (!isDirty || saving) {
+    // Enquanto salva, nem o "voltar" do Android fecha: se o salvamento falhar,
+    // o texto dela ainda esta aqui para tentar de novo.
+    if (saving) {
+      return;
+    }
+
+    if (!isDirty) {
       onCancel();
       return;
     }
@@ -128,7 +134,19 @@ const ConfirmationMessageEditor = ({
           <Text style={styles.headerTitle} numberOfLines={1}>
             {template.isNew ? 'Nova mensagem' : 'Editar mensagem'}
           </Text>
-          <View style={styles.headerButton} />
+          {/* No topo, como nos ajustes do celular: fica sempre a vista, mesmo
+              com o teclado aberto e o formulario comprido. */}
+          <TouchableOpacity
+            style={[styles.headerButton, styles.headerSaveButton]}
+            onPress={() => onSave({ id: template.id, name, text, use })}
+            disabled={saving}
+            accessibilityRole="button"
+            accessibilityLabel="Salvar mensagem"
+          >
+            {saving
+              ? <ActivityIndicator size="small" color={colors.primary} />
+              : <Text style={styles.headerSave}>Salvar</Text>}
+          </TouchableOpacity>
         </View>
 
         <ScrollView
@@ -225,17 +243,6 @@ const ConfirmationMessageEditor = ({
             <Text style={styles.previewText}>{preview || ' '}</Text>
           </View>
 
-          <TouchableOpacity
-            style={[styles.saveButton, saving && styles.buttonDisabled]}
-            onPress={() => onSave({ id: template.id, name, text, use })}
-            disabled={saving}
-            accessibilityRole="button"
-          >
-            {saving
-              ? <ActivityIndicator size="small" color={colors.white} />
-              : <Text style={styles.saveButtonText}>Salvar mensagem</Text>}
-          </TouchableOpacity>
-
           {defaultText && text.trim() !== defaultText ? (
             <TouchableOpacity
               style={styles.linkButton}
@@ -286,6 +293,14 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: 16,
     fontWeight: '700',
+  },
+  headerSaveButton: {
+    alignItems: 'flex-end',
+  },
+  headerSave: {
+    color: colors.primary,
+    fontSize: 16,
+    fontWeight: '800',
   },
   headerTitle: {
     flex: 1,
@@ -413,24 +428,8 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     color: colors.text,
   },
-  saveButton: {
-    marginTop: 18,
-    minHeight: 50,
-    borderRadius: 8,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  buttonDisabled: {
-    opacity: 0.45,
-  },
-  saveButtonText: {
-    color: colors.white,
-    fontSize: 16,
-    fontWeight: '700',
-  },
   linkButton: {
-    marginTop: 6,
+    marginTop: 14,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',

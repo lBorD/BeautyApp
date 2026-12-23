@@ -240,6 +240,18 @@ export const saveTemplateInList = (templates, template) => {
   };
 };
 
+// O que gravar junto com a lista: a mensagem unica antiga
+// (`whatsappConfirmationTemplate`) acompanha a do studio. Assim o app 1.11.x, ou
+// um rollback do OTA para ele, manda o texto atual, e nao o de antes da lista.
+export const buildTemplatesChanges = (templates) => {
+  const studio = (templates || []).find((item) => item.use === 'default');
+
+  return {
+    whatsappConfirmationTemplates: templates,
+    whatsappConfirmationTemplate: toStoredConfirmationTemplate(studio?.text),
+  };
+};
+
 // Apaga uma mensagem. A padrao nao pode ser apagada.
 export const removeTemplateFromList = (templates, id) => {
   const list = Array.isArray(templates) ? templates : [];

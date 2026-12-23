@@ -10,10 +10,11 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../constants/colors';
 import useAccountSettings from '../../hooks/useAccountSettings';
-import { changeAccountSetting } from '../../services/accountSettings';
+import { changeAccountSettings } from '../../services/accountSettings';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import {
   MAX_CONFIRMATION_TEMPLATES,
+  buildTemplatesChanges,
   createTemplateId,
   getTemplateUseLabel,
   removeTemplateFromList,
@@ -21,8 +22,6 @@ import {
   saveTemplateInList,
 } from '../calendar/whatsappConfirmation';
 import ConfirmationMessageEditor from './ConfirmationMessageEditor';
-
-const TEMPLATES_KEY = 'whatsappConfirmationTemplates';
 
 // Mensagens de confirmacao pelo WhatsApp (#159): uma para o studio, outra
 // para domicilio e as que ela criar. Fica logo abaixo do interruptor e so
@@ -44,7 +43,7 @@ const ConfirmationMessagesManager = ({ disabled = false, onSavingChange }) => {
     onSavingChange?.(true);
 
     try {
-      await changeAccountSetting(TEMPLATES_KEY, nextTemplates);
+      await changeAccountSettings(buildTemplatesChanges(nextTemplates));
       return true;
     } catch (error) {
       if (!isSessionExpiredError(error)) {

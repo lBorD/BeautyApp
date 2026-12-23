@@ -279,3 +279,23 @@ describe('preferencias da conta', () => {
     expect(AsyncStorage.removeItem).toHaveBeenCalledWith('accountSettings');
   });
 });
+
+describe('varias preferencias de uma vez', () => {
+  it('manda as duas num PATCH so e volta as duas se a API recusar', async () => {
+    const { accountAPI, store, service } = loadModules();
+    accountAPI.patchAccountSettings.mockRejectedValue(new Error('400'));
+
+    await expect(service.changeAccountSettings({
+      whatsappConfirmationTemplates: [{ id: 'padrao', name: 'Studio', text: 'Oi', use: 'default' }],
+      whatsappConfirmationTemplate: 'Oi',
+    })).rejects.toThrow('400');
+
+    expect(accountAPI.patchAccountSettings).toHaveBeenCalledTimes(1);
+    expect(accountAPI.patchAccountSettings).toHaveBeenCalledWith({
+      whatsappConfirmationTemplates: [{ id: 'padrao', name: 'Studio', text: 'Oi', use: 'default' }],
+      whatsappConfirmationTemplate: 'Oi',
+    });
+    expect(store.getAccountSettings().whatsappConfirmationTemplates).toEqual([]);
+    expect(store.getAccountSettings().whatsappConfirmationTemplate).toBe('');
+  });
+});

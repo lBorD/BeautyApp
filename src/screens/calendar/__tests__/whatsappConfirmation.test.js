@@ -326,3 +326,25 @@ describe('varias mensagens', () => {
     expect(createTemplateId([{ id }], 1700000000000)).not.toBe(id);
   });
 });
+
+describe('compatibilidade com a mensagem unica antiga', () => {
+  const { buildTemplatesChanges } = require('../whatsappConfirmation');
+
+  it('grava junto o texto da mensagem do studio', () => {
+    const templates = [
+      { id: 'domicilio', name: 'Domicílio', text: 'Chego [Dia]', use: 'home' },
+      { id: 'padrao', name: 'Studio', text: ' Te espero [Dia] ', use: 'default' },
+    ];
+
+    expect(buildTemplatesChanges(templates)).toEqual({
+      whatsappConfirmationTemplates: templates,
+      whatsappConfirmationTemplate: 'Te espero [Dia]',
+    });
+  });
+
+  it('studio com o texto padrao grava vazio, como o app 1.11', () => {
+    expect(buildTemplatesChanges([
+      { id: 'padrao', name: 'Studio', text: DEFAULT_CONFIRMATION_TEMPLATE, use: 'default' },
+    ]).whatsappConfirmationTemplate).toBe('');
+  });
+});

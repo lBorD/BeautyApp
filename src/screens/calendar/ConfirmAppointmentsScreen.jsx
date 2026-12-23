@@ -6,6 +6,7 @@ import {
   Linking,
   Modal,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -106,7 +107,12 @@ const ConfirmAppointmentsScreen = () => {
   // a padrao para o resto, e ela troca na hora se quiser (fica so nesta tela).
   const templates = resolveConfirmationTemplates(settings);
   const [chosenTemplateIds, setChosenTemplateIds] = useState({});
-  const [templatePickerFor, setTemplatePickerFor] = useState(null);
+  // `appointment` fica guardado ao fechar: o painel some com o fade sem
+  // trocar o titulo para "a cliente" no meio da animacao.
+  const [templatePicker, setTemplatePicker] = useState({ visible: false, appointment: null });
+  const templatePickerFor = templatePicker.appointment;
+  const openTemplatePicker = (appointment) => setTemplatePicker({ visible: true, appointment });
+  const closeTemplatePicker = () => setTemplatePicker((current) => ({ ...current, visible: false }));
 
   const getTemplateFor = (appointment) => (
     templates.find((item) => item.id === chosenTemplateIds[appointment.id])
@@ -370,7 +376,7 @@ const ConfirmAppointmentsScreen = () => {
         <Text style={styles.cardServices} numberOfLines={2}>
           {formatServiceList(getConfirmationServiceNames(item)) || 'Serviço'}
         </Text>
-        {templates.length > 1 && status !== 'confirmed' ? (
+        {templates.length > 1 && status !== 'confirmed' && hasWhatsAppPhone(item.clientPhone) ? (
           <View style={styles.templateRow}>
             <Ionicons name="chatbubble-ellipses-outline" size={16} color={colors.darkGray} />
             <Text style={styles.templateText} numberOfLines={1}>
@@ -378,7 +384,7 @@ const ConfirmAppointmentsScreen = () => {
             </Text>
             <TouchableOpacity
               style={styles.templateChangeButton}
-              onPress={() => setTemplatePickerFor(item)}
+              onPress={() => openTemplatePicker(item)}
               disabled={busyId !== null || refreshing}
               accessibilityRole="button"
               accessibilityLabel={`Trocar a mensagem de ${item.clientName || 'cliente'}`}
@@ -505,16 +511,18 @@ const ConfirmAppointmentsScreen = () => {
 
       {/* Escolher outra mensagem para uma cliente. Vale so nesta tela. */}
       <Modal
-        visible={templatePickerFor !== null}
+        visible={templatePicker.visible}
         transparent
         animationType="fade"
-        onRequestClose={() => setTemplatePickerFor(null)}
+        onRequestClose={closeTemplatePicker}
       >
         <View style={styles.pickerOverlay}>
           <View style={[styles.pickerSheet, { paddingBottom: 16 + insets.bottom }]}>
             <Text style={styles.pickerTitle}>
               Mensagem para {templatePickerFor?.clientName || 'a cliente'}
             </Text>
+            <ScrollView style={styles.pickerList}>
+
             {templatePickerFor ? templates.map((template) => {
               const isSelected = getTemplateFor(templatePickerFor)?.id === template.id;
 
@@ -524,7 +532,7 @@ const ConfirmAppointmentsScreen = () => {
                   style={[styles.pickerOption, isSelected && styles.pickerOptionSelected]}
                   onPress={() => {
                     setChosenTemplateIds((current) => ({ ...current, [templatePickerFor.id]: template.id }));
-                    setTemplatePickerFor(null);
+                    closeTemplatePicker();
                   }}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: isSelected }}
@@ -544,9 +552,11 @@ const ConfirmAppointmentsScreen = () => {
                 </TouchableOpacity>
               );
             }) : null}
+
+            </ScrollView>
             <TouchableOpacity
               style={styles.pickerCancel}
-              onPress={() => setTemplatePickerFor(null)}
+              onPress={closeTemplatePicker}
               accessibilityRole="button"
             >
               <Text style={styles.linkButtonText}>Cancelar</Text>
@@ -773,6 +783,9 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '800',
     color: colors.text,
+  },
+  pickerList: {
+    maxHeight: 360,
   },
   pickerOption: {
     minHeight: 56,
