@@ -5,8 +5,16 @@ import useCurrencyInput from '../../hooks/useCurrencyInput';
 
 // Campo de repasse da auxiliar numa linha do agendamento (#122). Componente
 // proprio porque cada ocorrencia precisa do seu buffer de digitos.
+// Sem valor (null), o campo fica vazio com o placeholder: "R$ 0,00" escrito
+// parecia preenchido e o salvar ainda dizia "Falta o repasse". Apagar tudo
+// volta a null, para nao gravar R$ 0 sem ela perceber.
 const PayoutInput = ({ value, onChangeValue, accessibilityLabel }) => {
-  const inputProps = useCurrencyInput({ value: value ?? 0, onChangeValue });
+  const inputProps = useCurrencyInput({
+    value: value ?? null,
+    onChangeValue,
+    allowEmpty: true,
+    clearOnFocusWhenZero: false,
+  });
 
   return (
     <View style={styles.row}>

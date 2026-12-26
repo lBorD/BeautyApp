@@ -51,6 +51,7 @@ import {
   resolveAppointmentServices,
 } from './appointmentPricing';
 import {
+  MAX_SERVICES_PER_APPOINTMENT,
   addServiceOccurrence,
   canAddServiceOccurrence,
   countServiceOccurrences,
@@ -487,11 +488,21 @@ const AgendaScreen = () => {
   // conjunto: o ajuste valia para o conjunto anterior. Trocar so quem faz ou
   // o repasse nao mexe na duracao.
   const updateSelectedServiceItems = useCallback((update, { resetDuration = true } = {}) => {
-    setForm((prev) => ({
-      ...prev,
-      ...splitServiceItems(update(buildServiceItems(prev.serviceIds, prev.serviceAssignments))),
-      ...(resetDuration ? { durationMinutes: null } : {}),
-    }));
+    setForm((prev) => {
+      const current = buildServiceItems(prev.serviceIds, prev.serviceAssignments);
+      const next = update(current);
+
+      // Nada mudou (ex.: limite de procedimentos): nao mexe na duracao ajustada.
+      if (next === current) {
+        return prev;
+      }
+
+      return {
+        ...prev,
+        ...splitServiceItems(next),
+        ...(resetDuration ? { durationMinutes: null } : {}),
+      };
+    });
   }, []);
 
   const updateServiceAssignment = useCallback((index, changes) => {
@@ -1447,6 +1458,14 @@ const AgendaScreen = () => {
     setConflictConfirmationVisible(false);
     setSubmitting(true);
 
+    // Com auxiliar no atendimento, o "ultimo repasse" mudou: recarrega a lista
+    // para o proximo agendamento ja sugerir o valor novo, e nao o de antes.
+    const refreshPayoutSuggestions = () => {
+      if (payload.services.some((item) => item.professionalId)) {
+        loadProfessionals();
+      }
+    };
+
     if (isEditing && editingAppointmentId) {
       const previousAppointment = appointments.find((item) => (
         String(item.id) === String(editingAppointmentId)
@@ -1466,6 +1485,7 @@ const AgendaScreen = () => {
         closeModal();
         refreshCalendarMarksForDates([previousAppointment?.startAt, updated.startAt]);
         revealSavedAppointment(updated.startAt);
+        refreshPayoutSuggestions();
       } catch (error) {
         if (!allowConflict && isAppointmentConflictError(error)) {
           showAppointmentConflictFeedback();
@@ -1488,6 +1508,7 @@ const AgendaScreen = () => {
       closeModal();
       refreshCalendarMarksForDates([created.startAt]);
       revealSavedAppointment(created.startAt);
+      refreshPayoutSuggestions();
     } catch (error) {
       if (!allowConflict && isAppointmentConflictError(error)) {
         showAppointmentConflictFeedback();
@@ -2518,11 +2539,21 @@ const AgendaScreen = () => {
                     <TouchableOpacity
                       key={service.id}
                       style={[styles.chip, isActive && styles.chipActive]}
-                      onPress={() => updateSelectedServiceItems((items) => (
-                        isActive
-                          ? removeAllServiceOccurrences(items, service.id)
-                          : addServiceOccurrence(items, service.id, newServiceItem(service.id))
-                      ))}
+                      onPress={() => {
+                        if (!isActive && !canAddServiceOccurrence(form.serviceIds)) {
+                          Alert.alert(
+                            'Limite de procedimentos',
+                            `Dá para colocar até ${MAX_SERVICES_PER_APPOINTMENT} procedimentos em um atendimento.`,
+                          );
+                          return;
+                        }
+
+                        updateSelectedServiceItems((items) => (
+                          isActive
+                            ? removeAllServiceOccurrences(items, service.id)
+                            : addServiceOccurrence(items, service.id, newServiceItem(service.id))
+                        ));
+                      }}
                     >
                       <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
                         {service.name} ({service.estimatedTime} min){count > 1 ? ` · ${count}x` : ''}

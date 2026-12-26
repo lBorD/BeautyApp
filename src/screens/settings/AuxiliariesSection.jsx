@@ -156,10 +156,10 @@ const AuxiliariesSection = () => {
             maxLength={80}
           />
           <View style={styles.inlineActions}>
-            <TouchableOpacity onPress={() => setRenamingId(null)} disabled={isBusy}>
+            <TouchableOpacity style={styles.linkTouch} accessibilityRole="button" onPress={() => setRenamingId(null)} disabled={isBusy}>
               <Text style={styles.linkMuted}>Cancelar</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => handleRename(auxiliary)} disabled={isBusy}>
+            <TouchableOpacity style={styles.linkTouch} accessibilityRole="button" onPress={() => handleRename(auxiliary)} disabled={isBusy}>
               <Text style={styles.link}>{isBusy ? 'Salvando...' : 'Salvar'}</Text>
             </TouchableOpacity>
           </View>
@@ -171,10 +171,10 @@ const AuxiliariesSection = () => {
       <View key={auxiliary.id} style={[styles.row, styles.rowInline]}>
         <Text style={styles.name} numberOfLines={1}>{auxiliary.name}</Text>
         <View style={styles.rowActions}>
-          <TouchableOpacity onPress={() => startRename(auxiliary)} disabled={isBusy}>
+          <TouchableOpacity style={styles.linkTouch} accessibilityRole="button" onPress={() => startRename(auxiliary)} disabled={isBusy}>
             <Text style={styles.link}>Renomear</Text>
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => handleRemove(auxiliary)} disabled={isBusy}>
+          <TouchableOpacity style={styles.linkTouch} accessibilityRole="button" onPress={() => handleRemove(auxiliary)} disabled={isBusy}>
             <Text style={styles.linkDanger}>Remover</Text>
           </TouchableOpacity>
         </View>
@@ -194,7 +194,7 @@ const AuxiliariesSection = () => {
 
       {loading && <ActivityIndicator style={styles.loader} size="small" color={colors.primary} />}
       {!loading && Boolean(loadError) && (
-        <TouchableOpacity onPress={loadAuxiliaries}>
+        <TouchableOpacity style={styles.linkTouch} accessibilityRole="button" onPress={loadAuxiliaries}>
           <Text style={styles.errorText}>{loadError} Tocar para tentar de novo.</Text>
         </TouchableOpacity>
       )}
@@ -213,10 +213,10 @@ const AuxiliariesSection = () => {
           />
           {Boolean(formError) && <Text style={styles.errorText}>{formError}</Text>}
           <View style={styles.inlineActions}>
-            <TouchableOpacity onPress={closeAddForm} disabled={saving}>
+            <TouchableOpacity style={styles.linkTouch} accessibilityRole="button" onPress={closeAddForm} disabled={saving}>
               <Text style={styles.linkMuted}>Cancelar</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={handleCreate} disabled={saving}>
+            <TouchableOpacity style={styles.linkTouch} accessibilityRole="button" onPress={handleCreate} disabled={saving}>
               <Text style={styles.link}>{saving ? 'Salvando...' : 'Cadastrar'}</Text>
             </TouchableOpacity>
           </View>
@@ -300,6 +300,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     gap: 20,
+  },
+  // Alvo de 44pt: o texto sozinho tinha uns 30pt de altura.
+  linkTouch: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
   },
   link: {
     color: colors.primary,

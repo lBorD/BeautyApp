@@ -83,13 +83,21 @@ export const formatServiceList = (names) => {
   return `${list.slice(0, -1).join(', ')} e ${list[list.length - 1]}`;
 };
 
+// O mesmo procedimento mais de uma vez (mae e filha, #148) sai uma vez so,
+// com a contagem: "Maquiagem (2x)", e nao "Maquiagem e Maquiagem".
+const groupRepeatedNames = (names) => {
+  const counts = new Map();
+  names.forEach((name) => counts.set(name, (counts.get(name) || 0) + 1));
+  return [...counts.entries()].map(([name, count]) => (count > 1 ? `${name} (${count}x)` : name));
+};
+
 export const getConfirmationServiceNames = (appointment) => {
   const fromServices = Array.isArray(appointment?.services)
     ? appointment.services.map((service) => service?.serviceName || service?.name).filter(Boolean)
     : [];
 
   if (fromServices.length > 0) {
-    return fromServices;
+    return groupRepeatedNames(fromServices);
   }
 
   // Agendamento antigo, so com o nome juntado pela API ("A + B").
