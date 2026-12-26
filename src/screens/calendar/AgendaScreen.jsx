@@ -101,11 +101,9 @@ import {
 import { getAppointmentActions } from './appointmentActions';
 import { getAppointmentAuthorLines } from './appointmentAuthors';
 import { getConfirmationEntrySectionKey, isConfirmedAppointment } from './whatsappConfirmation';
-import useSessionUser from '../../hooks/useSessionUser';
 import api from '../../services/api';
 import { refreshAccountSettings } from '../../services/accountSettings';
 import { subscribeAppointmentUpdates } from '../../services/appointmentEvents';
-import { isStaffUser } from '../../services/authStorage';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import {
   archiveAppointment,
@@ -542,7 +540,6 @@ const AgendaScreen = () => {
     [appointments, editingAppointmentId, isEditing],
   );
   const accountSettings = useAccountSettings();
-  const sessionUser = useSessionUser();
   // Confirmacao pelo WhatsApp (#159): so a dona, porque o link abre o
   // WhatsApp do aparelho, e no celular da funcionaria seria o dela.
   const canConfirmByWhatsApp = accountSettings.whatsappConfirmationEnabled && !isStaffUser(sessionUser);
