@@ -245,6 +245,10 @@ const AgendaScreen = () => {
   const bottomInset = Math.max(insets.bottom, 8);
   const topPadding = useScreenTopPadding();
   const sessionUser = useSessionUser();
+  // Repasse da auxiliar e assunto da dona (decisao de 2026-12-25), como o
+  // Financeiro: a funcionaria escolhe quem faz, mas nao ve nem digita o valor.
+  // A API tambem nao manda o valor para ela e decide o repasse sozinha.
+  const canSeePayouts = !isStaffUser(sessionUser);
   const screenRef = useRef(null);
   const actionButtonRefs = useRef({});
   const formScrollRef = useRef(null);
@@ -1416,8 +1420,9 @@ const AgendaScreen = () => {
       return;
     }
 
-    // A API exige o repasse de toda linha com auxiliar (0 vale).
-    const missingPayoutIndex = findMissingPayoutIndex(serviceItems);
+    // A API exige o repasse de toda linha com auxiliar (0 vale). Da
+    // funcionaria, nao: o servidor completa com o ultimo valor.
+    const missingPayoutIndex = canSeePayouts ? findMissingPayoutIndex(serviceItems) : -1;
     if (missingPayoutIndex !== -1) {
       const missingItem = serviceItems[missingPayoutIndex];
       const missingService = selectedServices[missingPayoutIndex];
@@ -2007,7 +2012,7 @@ const AgendaScreen = () => {
                 <Ionicons name="hand-left-outline" size={16} color={colors.primary} />
                 <Text style={styles.detailsWhenText}>
                   {service.serviceName || service.name} com {service.professional?.name || 'auxiliar'}
-                  {service.payoutAmount !== null && service.payoutAmount !== undefined
+                  {canSeePayouts && service.payoutAmount !== null && service.payoutAmount !== undefined
                     ? ` · repasse ${formatCurrency(service.payoutAmount)}`
                     : ''}
                 </Text>
@@ -2670,7 +2675,7 @@ const AgendaScreen = () => {
                                 );
                               })}
                             </View>
-                            {item.professionalId ? (
+                            {item.professionalId && canSeePayouts ? (
                               <View style={styles.payoutBlock}>
                                 <Text style={styles.payoutLabel}>Repasse para {assignedName}</Text>
                                 <PayoutInput
@@ -2727,7 +2732,7 @@ const AgendaScreen = () => {
                   showRuler={accountSettings.durationRulerEnabled}
                 />
               )}
-              {payoutTotal > 0 && (
+              {canSeePayouts && payoutTotal > 0 && (
                 <View style={styles.payoutSummary}>
                   <Text style={styles.payoutSummaryText}>
                     Repasse às auxiliares: {formatCurrency(payoutTotal)}
