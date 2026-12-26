@@ -3,7 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const ACCOUNT_SETTINGS_KEY = 'accountSettings';
 
 // Recursos opcionais que a dona liga em Configuracoes. Ficam desligados ate a
-// API dizer o contrario: o app nunca oferece um recurso que ela nao ligou.
+// API dizer o contrario: o app nunca oferece um recurso que ela nao ligou. A
+// excecao e o que so mostra informacao, sem campo novo (ver abaixo).
 export const DEFAULT_ACCOUNT_SETTINGS = Object.freeze({
   discountEnabled: false,
   flexibleDurationEnabled: false,
@@ -12,6 +13,16 @@ export const DEFAULT_ACCOUNT_SETTINGS = Object.freeze({
   durationRulerEnabled: true,
   // Marcar atendimento a domicilio (lBorD/api#77).
   homeServiceEnabled: false,
+  // Card "Faturado ate aqui" no Financeiro (#150, lBorD/api#82). Nasce ligado,
+  // como na API: so mostra informacao, e a dona desliga se nao quiser ver.
+  monthProgressEnabled: true,
+  // Confirmacao pelo WhatsApp (#159, lBorD/api#85). O texto vazio quer dizer
+  // "a mensagem padrao do app" (ver calendar/whatsappConfirmation.js).
+  whatsappConfirmationEnabled: false,
+  whatsappConfirmationTemplate: '',
+  // Varias mensagens (lBorD/api#85, ampliacao). Lista vazia = so a mensagem
+  // padrao do app (ver resolveConfirmationTemplates).
+  whatsappConfirmationTemplates: Object.freeze([]),
 });
 
 const SETTING_KEYS = Object.keys(DEFAULT_ACCOUNT_SETTINGS);
@@ -27,9 +38,17 @@ const listeners = new Set();
 
 export const getAccountSettingsGeneration = () => sessionGeneration;
 
+// Cada chave aceita so o tipo do seu padrao: liga/desliga, texto ou, para as
+// mensagens, lista. Valor de outro tipo cai no padrao.
+const hasDefaultType = (key, value) => (
+  Array.isArray(DEFAULT_ACCOUNT_SETTINGS[key])
+    ? Array.isArray(value)
+    : typeof value === typeof DEFAULT_ACCOUNT_SETTINGS[key]
+);
+
 export const normalizeAccountSettings = (value) => SETTING_KEYS.reduce((settings, key) => ({
   ...settings,
-  [key]: typeof value?.[key] === 'boolean' ? value[key] : DEFAULT_ACCOUNT_SETTINGS[key],
+  [key]: hasDefaultType(key, value?.[key]) ? value[key] : DEFAULT_ACCOUNT_SETTINGS[key],
 }), {});
 
 const emit = () => {

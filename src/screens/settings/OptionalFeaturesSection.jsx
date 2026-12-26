@@ -13,24 +13,12 @@ import colors from '../../constants/colors';
 import useAccountSettings from '../../hooks/useAccountSettings';
 import { changeAccountSetting, refreshAccountSettings } from '../../services/accountSettings';
 import { isSessionExpiredError } from '../../services/sessionManager';
+import ConfirmationMessagesManager from './ConfirmationMessagesManager';
+import CollapsibleSection from '../../components/CollapsibleSection';
+import { FEATURE_GROUPS, getGroupSummary } from './optionalFeatureGroups';
 
-const OPTIONAL_FEATURES = [
-  {
-    key: 'discountEnabled',
-    title: 'Desconto',
-    description: 'Aplicar desconto em R$ ou % ao agendar.',
-  },
-  {
-    key: 'flexibleDurationEnabled',
-    title: 'Duração flexível',
-    description: 'Ajustar o tempo de um atendimento sem mudar o serviço.',
-  },
-  {
-    key: 'homeServiceEnabled',
-    title: 'Atendimento a domicílio',
-    description: 'Marcar no agendamento quando é na casa da cliente. A agenda mostra um carrinho.',
-  },
-];
+// Um grupo por tela (#150): a dona acha o recurso pela tela onde ele aparece.
+// Cada grupo e retratil e comeca fechado (#159), para a tela nao ficar cheia.
 
 // Com a duracao flexivel ligada, a dona escolhe como ajustar o tempo.
 const DURATION_INPUT_OPTIONS = [
@@ -95,59 +83,81 @@ const OptionalFeaturesSection = () => {
       </View>
 
       <Text style={styles.helperText}>
-        Ligue só o que você usa no dia a dia. Vale também para quem agenda com você.
+        Ligue só o que você usa no dia a dia.
       </Text>
 
-      {OPTIONAL_FEATURES.map((feature) => (
-        <React.Fragment key={feature.key}>
-          <View style={styles.featureRow}>
-            <View style={styles.featureText}>
-              <Text style={styles.featureTitle}>{feature.title}</Text>
-              <Text style={styles.featureDescription}>{feature.description}</Text>
-            </View>
-            <Switch
-              value={settings[feature.key]}
-              onValueChange={(value) => handleToggle(feature.key, value)}
-              disabled={savingKey !== null}
-              trackColor={{ false: colors.lightGray, true: colors.primary }}
-              thumbColor={colors.white}
-              ios_backgroundColor={colors.lightGray}
-              accessibilityLabel={feature.title}
-              accessibilityHint={feature.description}
-            />
-          </View>
+      {FEATURE_GROUPS.map((group) => (
+        <View key={group.key} style={styles.group}>
+          {/* keepMounted: fechar o grupo nao pode apagar a mensagem que ela
+              esta digitando e ainda nao salvou. */}
+          <CollapsibleSection
+            title={group.title}
+            icon={group.icon}
+            summary={getGroupSummary(group, settings)}
+            keepMounted
+          >
+          <Text style={styles.groupHint}>{group.hint}</Text>
 
-          {feature.key === 'flexibleDurationEnabled' && settings.flexibleDurationEnabled && (
-            <View style={styles.choiceBlock}>
-              <Text style={styles.choiceLabel}>Como ajustar o tempo</Text>
-              <View style={styles.choiceToggle} accessibilityRole="radiogroup">
-                {DURATION_INPUT_OPTIONS.map((option) => {
-                  const isActive = settings.durationRulerEnabled === option.rulerEnabled;
-
-                  return (
-                    <TouchableOpacity
-                      key={option.label}
-                      style={[styles.choiceOption, isActive && styles.choiceOptionActive]}
-                      onPress={() => {
-                        if (!isActive) {
-                          handleToggle('durationRulerEnabled', option.rulerEnabled);
-                        }
-                      }}
-                      disabled={savingKey !== null}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: isActive, disabled: savingKey !== null }}
-                      accessibilityLabel={option.label}
-                    >
-                      <Text style={[styles.choiceOptionText, isActive && styles.choiceOptionTextActive]}>
-                        {option.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
+          {group.features.map((feature) => (
+            <React.Fragment key={feature.key}>
+              <View style={styles.featureRow}>
+                <View style={styles.featureText}>
+                  <Text style={styles.featureTitle}>{feature.title}</Text>
+                  <Text style={styles.featureDescription}>{feature.description}</Text>
+                </View>
+                <Switch
+                  value={settings[feature.key]}
+                  onValueChange={(value) => handleToggle(feature.key, value)}
+                  disabled={savingKey !== null}
+                  trackColor={{ false: colors.lightGray, true: colors.primary }}
+                  thumbColor={colors.white}
+                  ios_backgroundColor={colors.lightGray}
+                  accessibilityLabel={`${feature.title}, ${group.title}`}
+                  accessibilityHint={feature.description}
+                />
               </View>
-            </View>
-          )}
-        </React.Fragment>
+
+              {feature.key === 'flexibleDurationEnabled' && settings.flexibleDurationEnabled && (
+                <View style={styles.choiceBlock}>
+                  <Text style={styles.choiceLabel}>Como ajustar o tempo</Text>
+                  <View style={styles.choiceToggle} accessibilityRole="radiogroup">
+                    {DURATION_INPUT_OPTIONS.map((option) => {
+                      const isActive = settings.durationRulerEnabled === option.rulerEnabled;
+
+                      return (
+                        <TouchableOpacity
+                          key={option.label}
+                          style={[styles.choiceOption, isActive && styles.choiceOptionActive]}
+                          onPress={() => {
+                            if (!isActive) {
+                              handleToggle('durationRulerEnabled', option.rulerEnabled);
+                            }
+                          }}
+                          disabled={savingKey !== null}
+                          accessibilityRole="radio"
+                          accessibilityState={{ checked: isActive, disabled: savingKey !== null }}
+                          accessibilityLabel={option.label}
+                        >
+                          <Text style={[styles.choiceOptionText, isActive && styles.choiceOptionTextActive]}>
+                            {option.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              )}
+
+              {feature.key === 'whatsappConfirmationEnabled' && settings.whatsappConfirmationEnabled && (
+                <ConfirmationMessagesManager
+                  disabled={savingKey !== null && savingKey !== 'whatsappConfirmationTemplates'}
+                  onSavingChange={(isSaving) => setSavingKey(isSaving ? 'whatsappConfirmationTemplates' : null)}
+                />
+              )}
+            </React.Fragment>
+          ))}
+          </CollapsibleSection>
+        </View>
       ))}
     </View>
   );
@@ -183,6 +193,17 @@ const styles = StyleSheet.create({
     color: colors.darkGray,
     fontSize: 13,
     lineHeight: 18,
+  },
+  // Cada grupo e uma faixa clara com o nome da tela, que abre ao tocar
+  // (CollapsibleSection).
+  group: {
+    marginTop: 12,
+  },
+  groupHint: {
+    marginTop: 10,
+    fontSize: 12,
+    lineHeight: 16,
+    color: colors.darkGray,
   },
   featureRow: {
     marginTop: 14,

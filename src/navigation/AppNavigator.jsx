@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ClientesScreen from '../screens/clients/cliente';
 import FinancasScreen from '../screens/finance/FinancaScreen';
 import AgendaScreen from '../screens/calendar/AgendaScreen';
+import ConfirmAppointmentsScreen from '../screens/calendar/ConfirmAppointmentsScreen';
 import LoginScreen from '../screens/auth/LoginScreen';
 import RegisterCustomerScreen from '../screens/clients/registerCustomer';
 import RegisterServiceScreen from '../screens/services/RegisterServiceScreen';
@@ -163,6 +164,11 @@ const AppNavigator = () => {
         <Stack.Screen
           name="EditService"
           component={EditServiceScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="ConfirmAppointments"
+          component={ConfirmAppointmentsScreen}
           options={{ headerShown: false }}
         />
       </Stack.Navigator>
