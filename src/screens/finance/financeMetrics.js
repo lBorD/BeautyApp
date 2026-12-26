@@ -59,6 +59,13 @@ export const getDefaultMonthIndex = (year, today = new Date()) => {
   return year < today.getFullYear() ? 11 : 0;
 };
 
+// Anda `delta` meses a partir de `{ year, monthIndex }`, atravessando o ano:
+// um mes antes de janeiro e dezembro do ano anterior.
+export const stepMonth = ({ year, monthIndex }, delta) => {
+  const index = year * 12 + monthIndex + delta;
+  return { year: Math.floor(index / 12), monthIndex: ((index % 12) + 12) % 12 };
+};
+
 const normalizeMonth = (month, key) => ({
   ...EMPTY_MONTH,
   ...(month || {}),
@@ -170,3 +177,61 @@ export const getBarHeight = (value, max, fullHeight, minHeight = 3) => {
 export const hasAnyMovement = (entries, side) => entries.some((entry) => (
   Number(entry[side].appointments || 0) > 0 || Number(entry[side].canceled || 0) > 0
 ));
+
+// "Faturado ate aqui" (#150): o atendimento ja aconteceu quando terminou ate
+// `now`, ou quando foi marcado como concluido antes da hora.
+export const isAppointmentDone = (appointment, now = new Date()) => {
+  if (appointment?.status === 'completed') {
+    return true;
+  }
+
+  const endTime = new Date(appointment?.endAt || appointment?.startAt).getTime();
+  return Number.isFinite(endTime) && endTime <= now.getTime();
+};
+
+// Divide os atendimentos do mes entre o que ja aconteceu e o que ainda esta na
+// agenda. Recebe so os validos (sem cancelados); `getValue` e `getDeposit` vem
+// da tela, para a conta ser a mesma do resto do Financeiro. A soma das duas
+// partes e o faturamento do mes.
+export const buildMonthProgress = (
+  appointments = [],
+  now = new Date(),
+  getValue = (appointment) => appointment?.total,
+  getDeposit = (appointment) => appointment?.depositAmount,
+) => {
+  const sums = (Array.isArray(appointments) ? appointments : []).reduce((acc, appointment) => {
+    const value = Math.max(Number(getValue(appointment) || 0), 0);
+
+    if (isAppointmentDone(appointment, now)) {
+      acc.done += value;
+      acc.doneCount += 1;
+      return acc;
+    }
+
+    acc.upcoming += value;
+    acc.upcomingCount += 1;
+    // Sinal maior que o atendimento nao conta alem do valor dele.
+    acc.upcomingDeposit += Math.min(Math.max(Number(getDeposit(appointment) || 0), 0), value);
+    return acc;
+  }, {
+    done: 0, doneCount: 0, upcoming: 0, upcomingCount: 0, upcomingDeposit: 0,
+  });
+
+  const done = roundCurrency(sums.done);
+  const upcoming = roundCurrency(sums.upcoming);
+  const expected = roundCurrency(done + upcoming);
+  // Em centavos inteiros: 29/100 em fracao vira 28,999...% e cairia para 28.
+  const doneCents = Math.round(done * 100);
+  const expectedCents = Math.round(expected * 100);
+
+  return {
+    done,
+    doneCount: sums.doneCount,
+    upcoming,
+    upcomingCount: sums.upcomingCount,
+    upcomingDeposit: roundCurrency(sums.upcomingDeposit),
+    expected,
+    // Arredonda para baixo: so mostra 100% quando o mes inteiro ja aconteceu.
+    percent: expectedCents > 0 ? Math.min(Math.floor((doneCents * 100) / expectedCents), 100) : 0,
+  };
+};

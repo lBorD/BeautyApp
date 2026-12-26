@@ -4,11 +4,13 @@ import {
   Alert,
   Animated,
   BackHandler,
+  Keyboard,
   LayoutAnimation,
   Platform,
   RefreshControl,
   ScrollView,
   SectionList,
+  StatusBar,
   StyleSheet,
   Switch,
   Text,
@@ -98,8 +100,12 @@ import {
 } from './agendaWindow';
 import { getAppointmentActions } from './appointmentActions';
 import { getAppointmentAuthorLines } from './appointmentAuthors';
+import { getConfirmationEntrySectionKey, isConfirmedAppointment } from './whatsappConfirmation';
+import useSessionUser from '../../hooks/useSessionUser';
 import api from '../../services/api';
 import { refreshAccountSettings } from '../../services/accountSettings';
+import { subscribeAppointmentUpdates } from '../../services/appointmentEvents';
+import { isStaffUser } from '../../services/authStorage';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import {
   archiveAppointment,
@@ -121,6 +127,8 @@ const ACTION_ANIMATION_DURATION = 180;
 const ACTION_POPOVER_MAX_WIDTH = 268;
 const ACTION_POPOVER_ESTIMATED_HEIGHT = 250;
 const ACTION_POPOVER_SCREEN_MARGIN = 16;
+// Folga entre os botoes do formulario e o teclado no Android (#149).
+const ANDROID_KEYBOARD_GAP = 12;
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -240,6 +248,65 @@ const AgendaScreen = () => {
   const sessionUser = useSessionUser();
   const screenRef = useRef(null);
   const actionButtonRefs = useRef({});
+  const formScrollRef = useRef(null);
+  const notesFocusedRef = useRef(false);
+
+  // Observacoes e o ultimo campo do formulario (#149). Enquanto ela digita ali,
+  // o formulario fica rolado ate o fim: o campo e os botoes ficam logo acima do
+  // teclado, inclusive quando o texto ganha linha nova. O ajuste nativo do iOS
+  // so mira o cursor quando o teclado abre, e a segunda linha ja caia atras dele.
+  const keepNotesVisible = useCallback(() => {
+    if (notesFocusedRef.current) {
+      formScrollRef.current?.scrollToEnd({ animated: true });
+    }
+  }, []);
+
+  // No Android o `automaticallyAdjustKeyboardInsets` nao existe e, com a tela
+  // de ponta a ponta, a janela nao encolhe com o teclado: o formulario fica do
+  // mesmo tamanho e nao tem para onde rolar. Aqui o fim do formulario ganha um
+  // espaco do tamanho da parte que o teclado cobre, mais uma folga. Se a janela
+  // encolher, a conta da zero e nada muda.
+  const [androidKeyboardSpace, setAndroidKeyboardSpace] = useState(0);
+
+  const reserveAndroidKeyboardSpace = useCallback((event) => {
+    const scrollView = formScrollRef.current;
+    const keyboardScreenTop = event?.endCoordinates?.screenY;
+
+    if (!scrollView) {
+      setAndroidKeyboardSpace(0);
+      return;
+    }
+
+    if (typeof scrollView.measureInWindow !== 'function' || !Number.isFinite(keyboardScreenTop)) {
+      setAndroidKeyboardSpace(event?.endCoordinates?.height || 0);
+      return;
+    }
+
+    scrollView.measureInWindow((x, y, width, height) => {
+      // O topo do teclado vem medido da tela inteira, e o `measureInWindow`
+      // comeca abaixo da barra de status (visto no emulador: 54dp de diferenca).
+      const keyboardTop = keyboardScreenTop - (StatusBar.currentHeight || 0);
+      const covered = Math.ceil(y + height - keyboardTop);
+      setAndroidKeyboardSpace(covered > 0 ? covered + ANDROID_KEYBOARD_GAP : 0);
+    });
+  }, []);
+
+  useEffect(() => {
+    const showSubscription = Keyboard.addListener('keyboardDidShow', (event) => {
+      if (Platform.OS === 'android') {
+        reserveAndroidKeyboardSpace(event);
+      }
+      keepNotesVisible();
+    });
+    const hideSubscription = Platform.OS === 'android'
+      ? Keyboard.addListener('keyboardDidHide', () => setAndroidKeyboardSpace(0))
+      : null;
+
+    return () => {
+      showSubscription.remove();
+      hideSubscription?.remove();
+    };
+  }, [keepNotesVisible, reserveAndroidKeyboardSpace]);
   // "Hoje" fica congelado na montagem para os rotulos nao mudarem sozinhos
   // se o app ficar aberto durante a virada do dia.
   const todayRef = useRef(startOfLocalDay(new Date()));
@@ -475,6 +542,10 @@ const AgendaScreen = () => {
     [appointments, editingAppointmentId, isEditing],
   );
   const accountSettings = useAccountSettings();
+  const sessionUser = useSessionUser();
+  // Confirmacao pelo WhatsApp (#159): so a dona, porque o link abre o
+  // WhatsApp do aparelho, e no celular da funcionaria seria o dela.
+  const canConfirmByWhatsApp = accountSettings.whatsappConfirmationEnabled && !isStaffUser(sessionUser);
   const isDurationAdjustable = canAdjustDuration(accountSettings, editingAppointment);
   const isDiscountAvailable = canApplyDiscount(accountSettings, editingAppointment);
   const isHomeServiceAvailable = canMarkHomeService(accountSettings, editingAppointment);
@@ -559,6 +630,32 @@ const AgendaScreen = () => {
 
   // O resumo do topo acompanha o que esta na tela, nao a janela carregada.
   const windowSummary = useMemo(() => summarizeAgendaSections(sections), [sections]);
+
+  // O botao redondo do WhatsApp (acima do "+") abre a confirmacao no proximo
+  // dia com atendimento agendado ja carregado: em geral amanha, num sabado pode
+  // ser a segunda. Sem nenhum, abre em amanha. Usa o hoje de verdade, e nao o
+  // `todayRef`: com o app aberto de um dia para o outro, abriria num dia que ja
+  // chegou e ela mandaria "confirmar seu horario hoje" para quem ja foi atendida.
+  const openConfirmAppointments = () => {
+    const now = new Date();
+    const dateKey = getConfirmationEntrySectionKey(allSections, getLocalDateKey(now))
+      || getLocalDateKey(addLocalDays(now, 1));
+
+    closeAppointmentActions();
+    navigation.navigate('ConfirmAppointments', { dateKey });
+  };
+
+  // A confirmacao acontece em outra tela; a resposta dela chega aqui para o
+  // card mostrar "Confirmada" sem recarregar a agenda.
+  useEffect(() => subscribeAppointmentUpdates((updated) => {
+    setAppointments((previous) => (
+      previous.some((item) => String(item.id) === String(updated.id))
+        ? sortAppointments(previous.map((item) => (
+          String(item.id) === String(updated.id) ? updated : item
+        )))
+        : previous
+    ));
+  }), []);
 
   const hasAnyAppointmentInWindow = useMemo(
     () => allSections.some((section) => section.data.some((item) => !isDayPlaceholder(item))),
@@ -1117,6 +1214,7 @@ const AgendaScreen = () => {
   };
 
   const closeModal = React.useCallback(() => {
+    notesFocusedRef.current = false;
     setModalVisible(false);
     setShowStartPicker(false);
     setStartPickerMode('date');
@@ -2016,7 +2114,7 @@ const AgendaScreen = () => {
         activeOpacity={0.85}
         onPress={() => openAppointmentDetails(item)}
         accessibilityRole="button"
-        accessibilityLabel={`Detalhes do atendimento de ${item.clientName || 'cliente'} às ${formatTime(item.startAt)}${item.isHomeService ? ', a domicílio' : ''}`}
+        accessibilityLabel={`Detalhes do atendimento de ${item.clientName || 'cliente'} às ${formatTime(item.startAt)}${item.isHomeService ? ', a domicílio' : ''}${isConfirmedAppointment(item) ? ', confirmado pela cliente' : ''}`}
       >
       <Animated.View style={[
         styles.card,
@@ -2084,6 +2182,12 @@ const AgendaScreen = () => {
             <Text style={[styles.cardSubtitle, isCanceled && styles.canceledCardText]} numberOfLines={2}>
               {getAppointmentServiceName(item) || 'Serviço'}
             </Text>
+            {isConfirmedAppointment(item) && (
+              <View style={styles.confirmedChip}>
+                <Ionicons name="checkmark-circle" size={14} color="#167A3B" />
+                <Text style={styles.confirmedChipText}>Confirmada</Text>
+              </View>
+            )}
           </View>
           <GoogleSyncBadge
             status={item.googleSyncStatus}
@@ -2240,7 +2344,14 @@ const AgendaScreen = () => {
           )}
           <TouchableOpacity style={styles.dayButton} onPress={openDayPicker}>
             <Ionicons name="calendar-outline" size={18} color={colors.primary} />
-            <Text style={styles.dayButtonText}>{formatDateLabel(selectedDate)}</Text>
+            <Text
+              style={styles.dayButtonText}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.85}
+            >
+              {formatSectionDate(selectedDate)}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -2290,7 +2401,9 @@ const AgendaScreen = () => {
         extraData={`${expandedAppointmentId}-${statusAnimationAppointmentId}`}
         contentContainerStyle={[
           styles.listContainer,
-          { paddingBottom: 96 + bottomInset },
+          // Com o botao do WhatsApp em cima do "+", o ultimo card precisa de
+          // mais espaco para nao ficar atras dos dois.
+          { paddingBottom: (canConfirmByWhatsApp ? 160 : 96) + bottomInset },
         ]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         onScrollBeginDrag={closeAppointmentActions}
@@ -2300,6 +2413,17 @@ const AgendaScreen = () => {
         windowSize={10}
         alwaysBounceVertical
       />
+
+      {canConfirmByWhatsApp && (
+        <TouchableOpacity
+          style={[styles.whatsAppFab, { bottom: 16 + bottomInset + 56 + 14 }]}
+          onPress={openConfirmAppointments}
+          accessibilityRole="button"
+          accessibilityLabel="Confirmar atendimentos no WhatsApp"
+        >
+          <Ionicons name="logo-whatsapp" size={28} color={colors.white} />
+        </TouchableOpacity>
+      )}
 
       <TouchableOpacity style={[styles.fab, { bottom: 16 + bottomInset }]} onPress={openCreateModal}>
         <Ionicons name="add" size={28} color={colors.white} />
@@ -2313,10 +2437,16 @@ const AgendaScreen = () => {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContent, { paddingTop: 14 + insets.top, paddingBottom: 14 + bottomInset }]}>
             <ScrollView
+              ref={formScrollRef}
               style={styles.modalScroll}
-              contentContainerStyle={styles.modalScrollContent}
+              contentContainerStyle={[
+                styles.modalScrollContent,
+                androidKeyboardSpace > 0 && { paddingBottom: androidKeyboardSpace },
+              ]}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+              onContentSizeChange={keepNotesVisible}
             >
               <Text style={styles.modalTitle}>{isEditing ? 'Editar agendamento' : 'Novo agendamento'}</Text>
 
@@ -2728,6 +2858,13 @@ const AgendaScreen = () => {
                 multiline
                 value={form.notes}
                 onChangeText={(value) => setForm((prev) => ({ ...prev, notes: value }))}
+                onFocus={() => {
+                  notesFocusedRef.current = true;
+                  keepNotesVisible();
+                }}
+                onBlur={() => {
+                  notesFocusedRef.current = false;
+                }}
               />
 
               <View style={styles.modalButtonsRow}>
@@ -2795,6 +2932,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    // Com outro dia escolhido, o "Hoje" e a data longa encostavam no titulo.
+    gap: 12,
     marginBottom: 12,
   },
   title: {
@@ -3048,6 +3187,18 @@ const styles = StyleSheet.create({
     marginTop: 1,
     fontSize: 13,
     lineHeight: 18,
+  },
+  confirmedChip: {
+    marginTop: 4,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  confirmedChipText: {
+    color: '#167A3B',
+    fontSize: 12,
+    fontWeight: '700',
   },
   detailsOverlay: {
     ...StyleSheet.absoluteFillObject,
@@ -3333,6 +3484,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
+    elevation: 3,
+    shadowColor: colors.black,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+  },
+  // Confirmacao pelo WhatsApp (#159): redondo, com o logo e o verde do
+  // WhatsApp, centralizado em cima do "+". O logo dispensa texto, e o leitor
+  // de tela le o rotulo.
+  whatsAppFab: {
+    position: 'absolute',
+    right: 26,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#25D366',
     elevation: 3,
     shadowColor: colors.black,
     shadowOffset: { width: 0, height: 2 },
@@ -3729,8 +3898,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     color: colors.text,
   },
+  // Com teto de altura, texto longo rola dentro do campo e o cursor nao some
+  // atras do teclado (#149).
   notesInput: {
     minHeight: 64,
+    maxHeight: 160,
     textAlignVertical: 'top',
   },
   helperText: {
