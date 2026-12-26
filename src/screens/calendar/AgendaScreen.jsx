@@ -28,6 +28,9 @@ import GoogleSyncBadge from './GoogleSyncBadge';
 import colors from '../../constants/colors';
 import useCurrencyInput from '../../hooks/useCurrencyInput';
 import useScreenTopPadding from '../../hooks/useScreenTopPadding';
+import useSessionUser from '../../hooks/useSessionUser';
+import { isStaffUser } from '../../services/authStorage';
+import { listProfessionals } from '../../services/private/professionalAPI';
 import {
   calculateDepositAmount,
   calculateRemainingAmount,
@@ -47,6 +50,25 @@ import {
   hasCatalogPriceUpdate,
   resolveAppointmentServices,
 } from './appointmentPricing';
+import {
+  MAX_SERVICES_PER_APPOINTMENT,
+  addServiceOccurrence,
+  canAddServiceOccurrence,
+  countServiceOccurrences,
+  formatServiceNames,
+  groupSelectedServices,
+  removeAllServiceOccurrences,
+  removeServiceOccurrence,
+  buildServiceItems,
+  buildServicesPayload,
+  calculatePayoutTotal,
+  findMissingPayoutIndex,
+  getAssignmentsFromServices,
+  getSuggestedPayout,
+  newServiceItem,
+  splitServiceItems,
+} from './serviceSelection';
+import PayoutInput from './PayoutInput';
 import DiscountEditor from './DiscountEditor';
 import {
   calculateEndAt,
@@ -80,11 +102,9 @@ import {
 import { getAppointmentActions } from './appointmentActions';
 import { getAppointmentAuthorLines } from './appointmentAuthors';
 import { getConfirmationEntrySectionKey, isConfirmedAppointment } from './whatsappConfirmation';
-import useSessionUser from '../../hooks/useSessionUser';
 import api from '../../services/api';
 import { refreshAccountSettings } from '../../services/accountSettings';
 import { subscribeAppointmentUpdates } from '../../services/appointmentEvents';
-import { isStaffUser } from '../../services/authStorage';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import {
   archiveAppointment,
@@ -179,10 +199,8 @@ const getAppointmentServiceName = (appointment) => {
     return appointment.serviceName;
   }
 
-  return getAppointmentServices(appointment)
-    .map((service) => service.serviceName || service.name)
-    .filter(Boolean)
-    .join(' + ');
+  return formatServiceNames(getAppointmentServices(appointment)
+    .map((service) => service.serviceName || service.name));
 };
 
 const calculateServicesTotal = (services) => services.reduce((totals, service) => ({
@@ -226,6 +244,11 @@ const AgendaScreen = () => {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const bottomInset = Math.max(insets.bottom, 8);
   const topPadding = useScreenTopPadding();
+  const sessionUser = useSessionUser();
+  // Repasse da auxiliar e assunto da dona (decisao de 2026-12-25), como o
+  // Financeiro: a funcionaria escolhe quem faz, mas nao ve nem digita o valor.
+  // A API tambem nao manda o valor para ela e decide o repasse sozinha.
+  const canSeePayouts = !isStaffUser(sessionUser);
   const screenRef = useRef(null);
   const actionButtonRefs = useRef({});
   const formScrollRef = useRef(null);
@@ -350,9 +373,14 @@ const AgendaScreen = () => {
   const [startPickerMode, setStartPickerMode] = useState('date');
   const [conflictConfirmationVisible, setConflictConfirmationVisible] = useState(false);
 
+  // Auxiliares da conta (#122), com o ultimo repasse de cada procedimento.
+  const [professionals, setProfessionals] = useState([]);
+
   const [form, setForm] = useState({
     clientId: null,
     serviceIds: [],
+    // Quem faz cada ocorrencia, alinhado com serviceIds; null e a dona.
+    serviceAssignments: [],
     startAt: new Date(),
     // null = soma dos servicos; numero = ajuste so deste atendimento.
     durationMinutes: null,
@@ -453,13 +481,61 @@ const AgendaScreen = () => {
       : [];
   }, [serviceSearch, services]);
 
-  const serviceOptions = useMemo(() => {
-    const selectedNotInResults = selectedServices.filter((selectedService) => (
-      !searchedServiceOptions.some((service) => Number(service.id) === Number(selectedService.id))
-    ));
+  // O que ja esta no atendimento aparece na lista "No atendimento", com a
+  // quantidade (#148); os chips ficam so com o resultado da busca.
+  const selectedServiceGroups = useMemo(
+    () => groupSelectedServices(selectedServices),
+    [selectedServices],
+  );
 
-    return [...selectedNotInResults, ...searchedServiceOptions];
-  }, [searchedServiceOptions, selectedServices]);
+  // Trocar a selecao ou a quantidade volta a duracao ao padrao do novo
+  // conjunto: o ajuste valia para o conjunto anterior. Trocar so quem faz ou
+  // o repasse nao mexe na duracao.
+  const updateSelectedServiceItems = useCallback((update, { resetDuration = true } = {}) => {
+    setForm((prev) => {
+      const current = buildServiceItems(prev.serviceIds, prev.serviceAssignments);
+      const next = update(current);
+
+      // Nada mudou (ex.: limite de procedimentos): nao mexe na duracao ajustada.
+      if (next === current) {
+        return prev;
+      }
+
+      return {
+        ...prev,
+        ...splitServiceItems(next),
+        ...(resetDuration ? { durationMinutes: null } : {}),
+      };
+    });
+  }, []);
+
+  const updateServiceAssignment = useCallback((index, changes) => {
+    updateSelectedServiceItems((items) => items.map((item, itemIndex) => (
+      itemIndex === index ? { ...item, ...changes } : item
+    )), { resetDuration: false });
+  }, [updateSelectedServiceItems]);
+
+  const serviceItems = useMemo(
+    () => buildServiceItems(form.serviceIds, form.serviceAssignments),
+    [form.serviceAssignments, form.serviceIds],
+  );
+  const payoutTotal = calculatePayoutTotal(serviceItems);
+
+  // Auxiliar que ja estava no atendimento e foi removida continua com o nome.
+  const professionalNameById = useMemo(() => {
+    const names = new Map();
+    editingServiceSnapshots.forEach((service) => {
+      if (service.professionalId && service.professional?.name) {
+        names.set(Number(service.professionalId), service.professional.name);
+      }
+    });
+    professionals.forEach((professional) => names.set(Number(professional.id), professional.name));
+    return names;
+  }, [editingServiceSnapshots, professionals]);
+
+  const showServiceAssignments = professionals.length > 0
+    || serviceItems.some((item) => item.professionalId);
+  const ownerOptionLabel = isStaffUser(sessionUser) ? 'Dona' : 'Você';
 
   const selectedServicesTotal = useMemo(
     () => calculateServicesTotal(selectedServices),
@@ -479,7 +555,6 @@ const AgendaScreen = () => {
     [appointments, editingAppointmentId, isEditing],
   );
   const accountSettings = useAccountSettings();
-  const sessionUser = useSessionUser();
   // Confirmacao pelo WhatsApp (#159): so a dona, porque o link abre o
   // WhatsApp do aparelho, e no celular da funcionaria seria o dela.
   const canConfirmByWhatsApp = accountSettings.whatsappConfirmationEnabled && !isStaffUser(sessionUser);
@@ -702,10 +777,22 @@ const AgendaScreen = () => {
     });
   };
 
+  // Sem auxiliar (ou se a lista falhar) o formulario fica como sempre foi.
+  const loadProfessionals = async () => {
+    try {
+      setProfessionals(await listProfessionals());
+    } catch (error) {
+      if (!isSessionExpiredError(error)) {
+        console.error('Erro ao carregar auxiliares:', error.response?.data || error.message);
+      }
+    }
+  };
+
   const loadClientsAndServices = async () => {
     await Promise.all([
       loadClientAvailability(),
       loadServices(),
+      loadProfessionals(),
     ]);
 
     setClients([]);
@@ -991,6 +1078,8 @@ const AgendaScreen = () => {
       loadServices().catch((error) => {
         console.error('Erro ao atualizar serviços:', error.response?.data || error.message);
       });
+      // Auxiliar cadastrada em Configuracoes aparece ao voltar para a agenda.
+      loadProfessionals();
       syncAccountSettings();
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []),
@@ -1075,6 +1164,7 @@ const AgendaScreen = () => {
     setForm({
       clientId: null,
       serviceIds: [],
+      serviceAssignments: [],
       startAt: defaultStartAt,
       durationMinutes: null,
       discount: null,
@@ -1120,6 +1210,7 @@ const AgendaScreen = () => {
     setForm({
       clientId: appointment.clientId,
       serviceIds: appointmentServiceIds,
+      serviceAssignments: getAssignmentsFromServices(getAppointmentServices(appointment)),
       startAt: new Date(appointment.startAt),
       durationMinutes: getInitialCustomDuration(appointment),
       discount: getInitialDiscount(appointment),
@@ -1329,6 +1420,19 @@ const AgendaScreen = () => {
       return;
     }
 
+    // A API exige o repasse de toda linha com auxiliar (0 vale). Da
+    // funcionaria, nao: o servidor completa com o ultimo valor.
+    const missingPayoutIndex = canSeePayouts ? findMissingPayoutIndex(serviceItems) : -1;
+    if (missingPayoutIndex !== -1) {
+      const missingItem = serviceItems[missingPayoutIndex];
+      const missingService = selectedServices[missingPayoutIndex];
+      Alert.alert(
+        'Falta o repasse',
+        `Digite quanto repassar para ${professionalNameById.get(Number(missingItem.professionalId)) || 'a auxiliar'}${missingService?.name ? ` em ${missingService.name}` : ''}.`,
+      );
+      return;
+    }
+
     if (!allowConflict && hasLocalAppointmentConflict()) {
       showAppointmentConflictFeedback();
       return;
@@ -1336,7 +1440,8 @@ const AgendaScreen = () => {
 
     const payload = {
       clientId: form.clientId,
-      serviceIds: form.serviceIds,
+      // So `services`: com `serviceIds` junto a API ignoraria quem faz (#122).
+      services: buildServicesPayload(serviceItems),
       startAt: form.startAt.toISOString(),
       depositAmount: finalDepositAmount,
       notes: form.notes,
@@ -1358,6 +1463,14 @@ const AgendaScreen = () => {
     setConflictConfirmationVisible(false);
     setSubmitting(true);
 
+    // Com auxiliar no atendimento, o "ultimo repasse" mudou: recarrega a lista
+    // para o proximo agendamento ja sugerir o valor novo, e nao o de antes.
+    const refreshPayoutSuggestions = () => {
+      if (payload.services.some((item) => item.professionalId)) {
+        loadProfessionals();
+      }
+    };
+
     if (isEditing && editingAppointmentId) {
       const previousAppointment = appointments.find((item) => (
         String(item.id) === String(editingAppointmentId)
@@ -1377,6 +1490,7 @@ const AgendaScreen = () => {
         closeModal();
         refreshCalendarMarksForDates([previousAppointment?.startAt, updated.startAt]);
         revealSavedAppointment(updated.startAt);
+        refreshPayoutSuggestions();
       } catch (error) {
         if (!allowConflict && isAppointmentConflictError(error)) {
           showAppointmentConflictFeedback();
@@ -1399,6 +1513,7 @@ const AgendaScreen = () => {
       closeModal();
       refreshCalendarMarksForDates([created.startAt]);
       revealSavedAppointment(created.startAt);
+      refreshPayoutSuggestions();
     } catch (error) {
       if (!allowConflict && isAppointmentConflictError(error)) {
         showAppointmentConflictFeedback();
@@ -1888,6 +2003,21 @@ const AgendaScreen = () => {
               <Text style={[styles.detailsWhenText, styles.detailsHomeServiceText]}>A domicílio</Text>
             </View>
           )}
+
+          {/* Quem faz cada procedimento de auxiliar e o repasse (#122). */}
+          {getAppointmentServices(appointment)
+            .filter((service) => service.professionalId)
+            .map((service, index) => (
+              <View key={`auxiliary-${index}`} style={styles.detailsWhen}>
+                <Ionicons name="hand-left-outline" size={16} color={colors.primary} />
+                <Text style={styles.detailsWhenText}>
+                  {service.serviceName || service.name} com {service.professional?.name || 'auxiliar'}
+                  {canSeePayouts && service.payoutAmount !== null && service.payoutAmount !== undefined
+                    ? ` · repasse ${formatCurrency(service.payoutAmount)}`
+                    : ''}
+                </Text>
+              </View>
+            ))}
 
           <View style={styles.detailsMoneyRow}>
             <View style={styles.detailsMoneyItem}>
@@ -2407,28 +2537,31 @@ const AgendaScreen = () => {
                 )}
               </View>
               <View style={styles.chipsWrap}>
-                {serviceOptions.map((service) => {
-                  const isActive = form.serviceIds.some((serviceId) => Number(serviceId) === Number(service.id));
+                {searchedServiceOptions.map((service) => {
+                  const count = countServiceOccurrences(form.serviceIds, service.id);
+                  const isActive = count > 0;
                   return (
                     <TouchableOpacity
                       key={service.id}
                       style={[styles.chip, isActive && styles.chipActive]}
                       onPress={() => {
-                        const nextServiceIds = isActive
-                          ? form.serviceIds.filter((serviceId) => Number(serviceId) !== Number(service.id))
-                          : [...form.serviceIds, service.id];
+                        if (!isActive && !canAddServiceOccurrence(form.serviceIds)) {
+                          Alert.alert(
+                            'Limite de procedimentos',
+                            `Dá para colocar até ${MAX_SERVICES_PER_APPOINTMENT} procedimentos em um atendimento.`,
+                          );
+                          return;
+                        }
 
-                        // O ajuste valia para o conjunto anterior de servicos:
-                        // trocar a selecao volta ao padrao do novo conjunto.
-                        setForm((prev) => ({
-                          ...prev,
-                          serviceIds: nextServiceIds,
-                          durationMinutes: null,
-                        }));
+                        updateSelectedServiceItems((items) => (
+                          isActive
+                            ? removeAllServiceOccurrences(items, service.id)
+                            : addServiceOccurrence(items, service.id, newServiceItem(service.id))
+                        ));
                       }}
                     >
                       <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
-                        {service.name} ({service.estimatedTime} min)
+                        {service.name} ({service.estimatedTime} min){count > 1 ? ` · ${count}x` : ''}
                       </Text>
                     </TouchableOpacity>
                   );
@@ -2440,6 +2573,132 @@ const AgendaScreen = () => {
                   <Text style={styles.helperText}>Nenhum procedimento encontrado.</Text>
                 )}
               </View>
+              {selectedServiceGroups.length > 0 && (
+                <View style={styles.selectedServicesList}>
+                  <Text style={styles.selectedServicesTitle}>No atendimento</Text>
+                  {selectedServiceGroups.map((group) => {
+                    const canAddMore = canAddServiceOccurrence(form.serviceIds);
+                    const isLast = group.count === 1;
+
+                    const occurrences = serviceItems
+                      .map((item, index) => ({ item, index }))
+                      .filter(({ item }) => Number(item.serviceId) === group.id);
+
+                    return (
+                      <View key={group.id} style={styles.selectedServiceGroup}>
+                      <View style={styles.selectedServiceRow}>
+                        <View style={styles.selectedServiceInfo}>
+                          <Text style={styles.selectedServiceName} numberOfLines={2}>{group.name}</Text>
+                          <Text style={styles.selectedServiceDetail}>
+                            {formatCurrency(group.price)} · {group.estimatedTime} min
+                          </Text>
+                        </View>
+                        <View style={styles.stepper}>
+                          <TouchableOpacity
+                            style={styles.stepperButton}
+                            onPress={() => updateSelectedServiceItems((items) => (
+                              removeServiceOccurrence(items, group.id)
+                            ))}
+                            accessibilityRole="button"
+                            accessibilityLabel={isLast ? `Tirar ${group.name}` : `Tirar uma vez ${group.name}`}
+                          >
+                            <Ionicons
+                              name={isLast ? 'trash-outline' : 'remove'}
+                              size={20}
+                              color={isLast ? colors.error : colors.primary}
+                            />
+                          </TouchableOpacity>
+                          <Text
+                            style={styles.stepperValue}
+                            accessibilityLabel={`${group.count} vez(es)`}
+                          >
+                            {group.count}
+                          </Text>
+                          <TouchableOpacity
+                            style={[styles.stepperButton, !canAddMore && styles.stepperButtonDisabled]}
+                            onPress={() => updateSelectedServiceItems((items) => (
+                              addServiceOccurrence(items, group.id, newServiceItem(group.id))
+                            ))}
+                            disabled={!canAddMore}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Repetir ${group.name}`}
+                          >
+                            <Ionicons name="add" size={20} color={colors.primary} />
+                          </TouchableOpacity>
+                        </View>
+                      </View>
+                      {showServiceAssignments && occurrences.map(({ item, index }, position) => {
+                        const assignedName = item.professionalId
+                          ? professionalNameById.get(Number(item.professionalId)) || 'Auxiliar'
+                          : null;
+                        const isRemovedProfessional = item.professionalId
+                          && !professionals.some((professional) => Number(professional.id) === Number(item.professionalId));
+                        const options = [
+                          { id: null, name: ownerOptionLabel },
+                          ...professionals,
+                          ...(isRemovedProfessional ? [{ id: item.professionalId, name: assignedName }] : []),
+                        ];
+
+                        return (
+                          <View key={`assignment-${index}`} style={styles.assignmentBlock}>
+                            <Text style={styles.assignmentLabel}>
+                              {group.count > 1 ? `${position + 1}ª · Quem faz` : 'Quem faz'}
+                            </Text>
+                            <View style={styles.assignmentChips} accessibilityRole="radiogroup">
+                              {options.map((option) => {
+                                const isSelected = Number(option.id || 0) === Number(item.professionalId || 0);
+
+                                return (
+                                  <TouchableOpacity
+                                    key={option.id ?? 'owner'}
+                                    style={[styles.assignmentChip, isSelected && styles.assignmentChipActive]}
+                                    onPress={() => {
+                                      if (isSelected) {
+                                        return;
+                                      }
+
+                                      updateServiceAssignment(index, option.id
+                                        ? {
+                                          professionalId: option.id,
+                                          payoutAmount: getSuggestedPayout(option, item.serviceId),
+                                        }
+                                        : { professionalId: null, payoutAmount: null });
+                                    }}
+                                    accessibilityRole="radio"
+                                    accessibilityState={{ checked: isSelected }}
+                                    accessibilityLabel={`${group.name}: ${option.name} faz`}
+                                  >
+                                    <Text style={[styles.assignmentChipText, isSelected && styles.assignmentChipTextActive]}>
+                                      {option.name}
+                                    </Text>
+                                  </TouchableOpacity>
+                                );
+                              })}
+                            </View>
+                            {item.professionalId && canSeePayouts ? (
+                              <View style={styles.payoutBlock}>
+                                <Text style={styles.payoutLabel}>Repasse para {assignedName}</Text>
+                                <PayoutInput
+                                  key={`payout-${index}-${item.professionalId}`}
+                                  value={item.payoutAmount}
+                                  onChangeValue={(value) => updateServiceAssignment(index, { payoutAmount: value })}
+                                  accessibilityLabel={`Repasse para ${assignedName} em ${group.name}`}
+                                />
+                                {item.payoutAmount === null && (
+                                  <Text style={styles.payoutHint}>
+                                    Primeira vez com {assignedName} neste procedimento: digite quanto repassar.
+                                  </Text>
+                                )}
+                              </View>
+                            ) : null}
+                          </View>
+                        );
+                      })}
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
               {selectedServices.length > 0 && (
                 <View style={styles.selectionSummaryRow}>
                   <Text style={styles.selectionSummary}>{selectedServices.length} serviço(s) - </Text>
@@ -2472,6 +2731,23 @@ const AgendaScreen = () => {
                   onChange={handleDurationChange}
                   showRuler={accountSettings.durationRulerEnabled}
                 />
+              )}
+              {canSeePayouts && payoutTotal > 0 && (
+                <View style={styles.payoutSummary}>
+                  <Text style={styles.payoutSummaryText}>
+                    Repasse às auxiliares: {formatCurrency(payoutTotal)}
+                  </Text>
+                  <Text style={styles.payoutSummaryText}>
+                    {ownerOptionLabel === 'Você' ? 'Fica com você' : 'Fica com a dona'}: {formatCurrency(discountedTotal - payoutTotal)}
+                  </Text>
+                  {/* Avisa sem bloquear (decisao de 2026-12-03): o desconto sai
+                      so da parte da dona e pode deixar a conta no negativo. */}
+                  {payoutTotal > discountedTotal && (
+                    <Text style={styles.payoutWarning}>
+                      Os repasses passam do valor do atendimento. Confira o desconto e os valores.
+                    </Text>
+                  )}
+                </View>
               )}
               {showCatalogPriceUpdate && (
                 <View style={styles.priceUpdateRow}>
@@ -3342,6 +3618,139 @@ const styles = StyleSheet.create({
     color: colors.primary,
     fontSize: 12,
     fontWeight: '700',
+  },
+  // Lista "No atendimento" (#148): uma linha por procedimento com − e +, no
+  // padrao de carrinho que a usuaria ja conhece. Botoes de 44pt.
+  selectedServicesList: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingTop: 8,
+    paddingBottom: 2,
+  },
+  selectedServicesTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.darkGray,
+    marginBottom: 2,
+  },
+  selectedServiceGroup: {
+    paddingBottom: 4,
+  },
+  selectedServiceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 6,
+  },
+  // "Quem faz" de cada ocorrencia (#122): so aparece com auxiliar cadastrada.
+  assignmentBlock: {
+    marginBottom: 8,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
+    borderLeftColor: 'rgba(165, 133, 102, 0.35)',
+  },
+  assignmentLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.darkGray,
+    marginBottom: 4,
+  },
+  assignmentChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  assignmentChip: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+  },
+  assignmentChipActive: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  assignmentChipText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  assignmentChipTextActive: {
+    color: colors.white,
+    fontWeight: '700',
+  },
+  payoutBlock: {
+    marginTop: 8,
+    gap: 4,
+  },
+  payoutLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  payoutHint: {
+    fontSize: 12,
+    color: colors.darkGray,
+  },
+  payoutSummary: {
+    marginTop: 8,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: 'rgba(165, 133, 102, 0.1)',
+    gap: 2,
+  },
+  payoutSummaryText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  payoutWarning: {
+    marginTop: 4,
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.error,
+  },
+  selectedServiceInfo: {
+    flex: 1,
+  },
+  selectedServiceName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  selectedServiceDetail: {
+    marginTop: 2,
+    fontSize: 12,
+    color: colors.darkGray,
+  },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  stepperButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(165, 133, 102, 0.12)',
+  },
+  stepperButtonDisabled: {
+    opacity: 0.35,
+  },
+  stepperValue: {
+    minWidth: 28,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.text,
   },
   selectionSummaryRow: {
     marginTop: 6,

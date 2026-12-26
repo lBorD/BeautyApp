@@ -29,6 +29,9 @@ const month = (key, values = {}) => ({
   clientsServed: 0,
   newClients: 0,
   deposits: 0,
+  payouts: 0,
+  ownerRevenue: 0,
+  payoutsByProfessional: [],
   ...values,
 });
 
