@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,7 +12,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { TextInput } from 'react-native-paper';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { getClients, removeClientLocally } from '../../services/private/listClient';
 import FeedbackModal from '../../components/FeedbackModal';
@@ -45,6 +45,8 @@ const hasOptionalClientInfo = (client) => Boolean(
 
 const ClientScreen = () => {
   const navigation = useNavigation();
+  const route = useRoute();
+  const editClientId = route.params?.editClientId;
   const topPadding = useScreenTopPadding();
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -60,6 +62,52 @@ const ClientScreen = () => {
   useEffect(() => {
     fetchClients();
   }, []);
+
+  // "Corrigir telefone" da confirmacao pelo WhatsApp (#159) chega aqui com o
+  // id da cliente e abre a edicao dela. A lista so e buscada quando a aba
+  // monta: uma cliente cadastrada depois pela Agenda ainda nao esta nela, entao
+  // busca de novo uma vez antes de desistir.
+  const pendingEditRef = useRef(null);
+
+  useEffect(() => {
+    if (!editClientId) {
+      return;
+    }
+
+    pendingEditRef.current = { clientId: editClientId, refetched: false };
+    navigation.setParams({ editClientId: undefined });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editClientId]);
+
+  useEffect(() => {
+    const pending = pendingEditRef.current;
+
+    if (!pending || loading || refreshing) {
+      return;
+    }
+
+    const client = clients.find((item) => String(item.id) === String(pending.clientId));
+
+    if (client) {
+      pendingEditRef.current = null;
+      handleEditClient(client);
+      return;
+    }
+
+    if (!pending.refetched) {
+      pending.refetched = true;
+      fetchClients();
+      return;
+    }
+
+    pendingEditRef.current = null;
+    showFeedback({
+      type: 'error',
+      title: 'Cliente não encontrada',
+      message: 'Puxe a lista para baixo para atualizar e toque na cliente para corrigir o telefone.',
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editClientId, loading, refreshing, clients]);
 
   useEffect(() => {
     if (searchQuery.trim() === '') {

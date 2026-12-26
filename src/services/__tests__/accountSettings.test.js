@@ -44,6 +44,9 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
+      whatsappConfirmationTemplates: [],
     });
   });
 
@@ -54,7 +57,49 @@ describe('preferencias da conta', () => {
       discountEnabled: true,
       flexibleDurationEnabled: 'sim',
       legado: true,
-    })).toEqual({ discountEnabled: true, flexibleDurationEnabled: false, durationRulerEnabled: true, homeServiceEnabled: false, monthProgressEnabled: true });
+    })).toEqual({
+      discountEnabled: true,
+      flexibleDurationEnabled: false,
+      durationRulerEnabled: true,
+      homeServiceEnabled: false,
+      monthProgressEnabled: true,
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
+      whatsappConfirmationTemplates: [],
+    });
+  });
+
+  it('as varias mensagens sao lista; outro tipo cai na lista vazia', () => {
+    const { store } = loadModules();
+    const list = [{ id: 'padrao', name: 'Studio', text: 'Oi', use: 'default' }];
+
+    expect(store.normalizeAccountSettings({ whatsappConfirmationTemplates: list }).whatsappConfirmationTemplates)
+      .toEqual(list);
+    expect(store.normalizeAccountSettings({ whatsappConfirmationTemplates: 'x' }).whatsappConfirmationTemplates)
+      .toEqual([]);
+    expect(store.normalizeAccountSettings({ whatsappConfirmationTemplates: { a: 1 } }).whatsappConfirmationTemplates)
+      .toEqual([]);
+  });
+
+  it('a confirmacao pelo WhatsApp nasce desligada e a mensagem e texto', () => {
+    const { store } = loadModules();
+
+    expect(store.getAccountSettings().whatsappConfirmationEnabled).toBe(false);
+    expect(store.getAccountSettings().whatsappConfirmationTemplate).toBe('');
+    expect(store.normalizeAccountSettings({
+      whatsappConfirmationEnabled: true,
+      whatsappConfirmationTemplate: 'Oi, [Nome]!',
+    })).toEqual(expect.objectContaining({
+      whatsappConfirmationEnabled: true,
+      whatsappConfirmationTemplate: 'Oi, [Nome]!',
+    }));
+    expect(store.normalizeAccountSettings({
+      whatsappConfirmationEnabled: 'sim',
+      whatsappConfirmationTemplate: 42,
+    })).toEqual(expect.objectContaining({
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
+    }));
   });
 
   it('a regua nasce ligada e segue o que a dona escolheu', () => {
@@ -112,6 +157,9 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
+      whatsappConfirmationTemplates: [],
     });
   });
 
@@ -132,6 +180,9 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
+      whatsappConfirmationTemplates: [],
     });
   });
 
@@ -198,6 +249,9 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      whatsappConfirmationEnabled: false,
+      whatsappConfirmationTemplate: '',
+      whatsappConfirmationTemplates: [],
     });
     expect(AsyncStorage.setItem).not.toHaveBeenCalled();
   });
@@ -223,5 +277,25 @@ describe('preferencias da conta', () => {
 
     expect(store.getAccountSettings().discountEnabled).toBe(false);
     expect(AsyncStorage.removeItem).toHaveBeenCalledWith('accountSettings');
+  });
+});
+
+describe('varias preferencias de uma vez', () => {
+  it('manda as duas num PATCH so e volta as duas se a API recusar', async () => {
+    const { accountAPI, store, service } = loadModules();
+    accountAPI.patchAccountSettings.mockRejectedValue(new Error('400'));
+
+    await expect(service.changeAccountSettings({
+      whatsappConfirmationTemplates: [{ id: 'padrao', name: 'Studio', text: 'Oi', use: 'default' }],
+      whatsappConfirmationTemplate: 'Oi',
+    })).rejects.toThrow('400');
+
+    expect(accountAPI.patchAccountSettings).toHaveBeenCalledTimes(1);
+    expect(accountAPI.patchAccountSettings).toHaveBeenCalledWith({
+      whatsappConfirmationTemplates: [{ id: 'padrao', name: 'Studio', text: 'Oi', use: 'default' }],
+      whatsappConfirmationTemplate: 'Oi',
+    });
+    expect(store.getAccountSettings().whatsappConfirmationTemplates).toEqual([]);
+    expect(store.getAccountSettings().whatsappConfirmationTemplate).toBe('');
   });
 });

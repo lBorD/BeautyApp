@@ -16,6 +16,13 @@ export const DEFAULT_ACCOUNT_SETTINGS = Object.freeze({
   // Card "Faturado ate aqui" no Financeiro (#150, lBorD/api#82). Nasce ligado,
   // como na API: so mostra informacao, e a dona desliga se nao quiser ver.
   monthProgressEnabled: true,
+  // Confirmacao pelo WhatsApp (#159, lBorD/api#85). O texto vazio quer dizer
+  // "a mensagem padrao do app" (ver calendar/whatsappConfirmation.js).
+  whatsappConfirmationEnabled: false,
+  whatsappConfirmationTemplate: '',
+  // Varias mensagens (lBorD/api#85, ampliacao). Lista vazia = so a mensagem
+  // padrao do app (ver resolveConfirmationTemplates).
+  whatsappConfirmationTemplates: Object.freeze([]),
 });
 
 const SETTING_KEYS = Object.keys(DEFAULT_ACCOUNT_SETTINGS);
@@ -31,9 +38,17 @@ const listeners = new Set();
 
 export const getAccountSettingsGeneration = () => sessionGeneration;
 
+// Cada chave aceita so o tipo do seu padrao: liga/desliga, texto ou, para as
+// mensagens, lista. Valor de outro tipo cai no padrao.
+const hasDefaultType = (key, value) => (
+  Array.isArray(DEFAULT_ACCOUNT_SETTINGS[key])
+    ? Array.isArray(value)
+    : typeof value === typeof DEFAULT_ACCOUNT_SETTINGS[key]
+);
+
 export const normalizeAccountSettings = (value) => SETTING_KEYS.reduce((settings, key) => ({
   ...settings,
-  [key]: typeof value?.[key] === 'boolean' ? value[key] : DEFAULT_ACCOUNT_SETTINGS[key],
+  [key]: hasDefaultType(key, value?.[key]) ? value[key] : DEFAULT_ACCOUNT_SETTINGS[key],
 }), {});
 
 const emit = () => {

@@ -29,3 +29,10 @@ export const archiveAppointment = async (id) => {
   const response = await api.patch(`/appointments/${id}/archive`);
   return response.data;
 };
+
+// Confirmacao pelo WhatsApp (lBorD/api#85): `state` e 'not_sent', 'sent' ou
+// 'confirmed'. So vale para atendimento agendado.
+export const updateAppointmentConfirmation = async (id, state) => {
+  const response = await api.patch(`/appointments/${id}/confirmation`, { state });
+  return response.data;
+};

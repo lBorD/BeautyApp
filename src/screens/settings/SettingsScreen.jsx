@@ -182,6 +182,9 @@ const SettingsScreen = () => {
       style={styles.container}
       contentContainerStyle={[styles.content, { paddingTop: topPadding }]}
       keyboardShouldPersistTaps="handled"
+      // A mensagem da confirmacao pelo WhatsApp (#159) e digitada aqui: no
+      // iOS, a rolagem acompanha o teclado para o campo nao ficar atras dele.
+      automaticallyAdjustKeyboardInsets
     >
       <Text style={styles.title}>Configurações</Text>
 
