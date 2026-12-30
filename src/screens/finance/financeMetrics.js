@@ -193,6 +193,10 @@ export const isAppointmentDone = (appointment, now = new Date()) => {
 // agenda. Recebe so os validos (sem cancelados); `getValue` e `getDeposit` vem
 // da tela, para a conta ser a mesma do resto do Financeiro. A soma das duas
 // partes e o faturamento do mes.
+//
+// "Fora os sinais" (#156) e o valor tirando o sinal que a cliente ja pagou:
+// no que ja aconteceu, o que entrou no dia; no que falta, o que ainda vai
+// entrar.
 export const buildMonthProgress = (
   appointments = [],
   now = new Date(),
@@ -201,36 +205,46 @@ export const buildMonthProgress = (
 ) => {
   const sums = (Array.isArray(appointments) ? appointments : []).reduce((acc, appointment) => {
     const value = Math.max(Number(getValue(appointment) || 0), 0);
+    // Sinal maior que o atendimento nao conta alem do valor dele.
+    const deposit = Math.min(Math.max(Number(getDeposit(appointment) || 0), 0), value);
 
     if (isAppointmentDone(appointment, now)) {
       acc.done += value;
       acc.doneCount += 1;
+      acc.doneDeposit += deposit;
       return acc;
     }
 
     acc.upcoming += value;
     acc.upcomingCount += 1;
-    // Sinal maior que o atendimento nao conta alem do valor dele.
-    acc.upcomingDeposit += Math.min(Math.max(Number(getDeposit(appointment) || 0), 0), value);
+    acc.upcomingDeposit += deposit;
     return acc;
   }, {
-    done: 0, doneCount: 0, upcoming: 0, upcomingCount: 0, upcomingDeposit: 0,
+    done: 0, doneCount: 0, doneDeposit: 0, upcoming: 0, upcomingCount: 0, upcomingDeposit: 0,
   });
 
   const done = roundCurrency(sums.done);
   const upcoming = roundCurrency(sums.upcoming);
   const expected = roundCurrency(done + upcoming);
+  const doneDeposit = roundCurrency(sums.doneDeposit);
+  const upcomingDeposit = roundCurrency(sums.upcomingDeposit);
   // Em centavos inteiros: 29/100 em fracao vira 28,999...% e cairia para 28.
   const doneCents = Math.round(done * 100);
   const expectedCents = Math.round(expected * 100);
+  const doneNet = roundCurrency(done - doneDeposit);
+  const upcomingNet = roundCurrency(upcoming - upcomingDeposit);
 
   return {
     done,
     doneCount: sums.doneCount,
+    doneDeposit,
+    doneNet,
     upcoming,
     upcomingCount: sums.upcomingCount,
-    upcomingDeposit: roundCurrency(sums.upcomingDeposit),
+    upcomingDeposit,
+    upcomingNet,
     expected,
+    expectedNet: roundCurrency(doneNet + upcomingNet),
     // Arredonda para baixo: so mostra 100% quando o mes inteiro ja aconteceu.
     percent: expectedCents > 0 ? Math.min(Math.floor((doneCents * 100) / expectedCents), 100) : 0,
   };

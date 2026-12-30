@@ -480,20 +480,38 @@ const MonthPickerModal = ({
 
 const pluralize = (count, singular, plural) => `${count} ${count === 1 ? singular : plural}`;
 
-// Linha so de leitura do card "Faturado ate aqui": sem seta, porque nao abre nada.
-const InfoRow = ({ label, value, detail }) => (
-  <View style={styles.metricRow}>
-    <View style={styles.metricTextArea}>
-      <Text style={styles.metricLabel}>{label}</Text>
-      <Text style={styles.metricDetail}>{detail}</Text>
+// Uma caixa do par "Total | Fora os sinais" do card "Faturado ate aqui".
+const MoneyCell = ({ label, value, large }) => (
+  <View style={styles.moneyCell} accessible accessibilityLabel={`${label}: ${formatCurrency(value)}`}>
+    <Text style={styles.moneyCellLabel}>{label}</Text>
+    <Text
+      style={[styles.moneyCellValue, large && styles.moneyCellValueLarge]}
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      minimumFontScale={0.7}
+    >
+      {formatCurrency(value)}
+    </Text>
+  </View>
+);
+
+// Linha so de leitura do card: o nome, o detalhe e o valor com e sem os sinais
+// lado a lado (#156). Sem seta, porque nao abre nada.
+const ProgressLine = ({ label, detail, total, net, large = false }) => (
+  <View>
+    <Text style={styles.metricLabel}>{label}</Text>
+    <Text style={styles.metricDetail}>{detail}</Text>
+    <View style={styles.moneyPair}>
+      <MoneyCell label="Total" value={total} large={large} />
+      <MoneyCell label="Fora os sinais" value={net} large={large} />
     </View>
-    <Text style={styles.metricValue}>{value}</Text>
   </View>
 );
 
 // "Faturado ate aqui" do mes de hoje (#150): quanto ja entrou e quanto ainda
-// falta ate o fim do mes. E um complemento, entao fica depois do Dia a dia e
-// pode ser desligado em Configuracoes > Recursos opcionais.
+// falta ate o fim do mes, com e sem os sinais que as clientes ja pagaram
+// (#156). E um complemento, entao fica depois do Dia a dia e pode ser
+// desligado em Configuracoes > Recursos opcionais.
 const MonthProgressCard = ({ progress, referenceDate }) => {
   const monthName = MONTH_LONG_LABELS[referenceDate.getMonth()];
   const lastDayText = formatAppointmentDate(endOfMonth(referenceDate));
@@ -501,8 +519,8 @@ const MonthProgressCard = ({ progress, referenceDate }) => {
   // Barra com algum valor nunca fica vazia, mesmo abaixo de 1%.
   const fillPercent = progress.done > 0 ? Math.max(progress.percent, 2) : 0;
   const doneText = progress.doneCount > 0
-    ? `${pluralize(progress.doneCount, 'atendimento feito', 'atendimentos feitos')} até agora`
-    : 'Nenhum atendimento feito ainda neste mês';
+    ? pluralize(progress.doneCount, 'atendimento feito', 'atendimentos feitos')
+    : 'Nenhum atendimento feito ainda';
   const upcomingText = progress.upcomingCount > 0
     ? `${pluralize(progress.upcomingCount, 'atendimento agendado', 'atendimentos agendados')} até ${lastDayText}`
     : `Nada mais agendado até ${lastDayText}`;
@@ -514,13 +532,15 @@ const MonthProgressCard = ({ progress, referenceDate }) => {
         {capitalize(monthName)}, até hoje às {formatAppointmentTime(referenceDate)}
       </Text>
 
-      <Text style={styles.progressValue} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>
-        {formatCurrency(progress.done)}
-      </Text>
-      <Text style={styles.progressDetail}>{doneText}</Text>
-
       {hasAppointments ? (
         <>
+          <ProgressLine
+            label="Até agora"
+            detail={doneText}
+            total={progress.done}
+            net={progress.doneNet}
+            large
+          />
           <View
             style={styles.progressTrack}
             accessibilityRole="progressbar"
@@ -532,22 +552,22 @@ const MonthProgressCard = ({ progress, referenceDate }) => {
           <Text style={styles.progressPercent}>{progress.percent}% do previsto para {monthName}</Text>
 
           <View style={styles.divider} />
-          <InfoRow
+          <ProgressLine
             label="Falta no mês"
-            value={formatCurrency(progress.upcoming)}
             detail={upcomingText}
+            total={progress.upcoming}
+            net={progress.upcomingNet}
           />
           <View style={styles.divider} />
-          <InfoRow
+          <ProgressLine
             label="Previsto no mês"
-            value={formatCurrency(progress.expected)}
             detail="O que já foi feito + o que falta"
+            total={progress.expected}
+            net={progress.expectedNet}
           />
-          {progress.upcomingDeposit > 0 ? (
-            <Text style={styles.noteText}>
-              Do que falta, {formatCurrency(progress.upcomingDeposit)} já entrou de sinal.
-            </Text>
-          ) : null}
+          <Text style={styles.noteText}>
+            Fora os sinais: tirando o que as clientes já pagaram de sinal.
+          </Text>
         </>
       ) : (
         <Text style={styles.noteText}>Nenhum atendimento agendado em {monthName} ainda.</Text>
@@ -746,11 +766,9 @@ const FinancaScreen = () => {
     todayTotals,
     currentMonthTotals,
     nextMonthTotals,
-    periodTotals,
     todayAppointments,
     currentMonthAppointments,
     nextMonthAppointments,
-    validAppointments,
     currentMonthLabel,
     nextMonthLabel,
   } = useMemo(() => {
@@ -775,11 +793,9 @@ const FinancaScreen = () => {
       todayTotals: sumFinancials(todayItems),
       currentMonthTotals: sumFinancials(currentMonthItems),
       nextMonthTotals: sumFinancials(nextMonthItems),
-      periodTotals: sumFinancials(validItems),
       todayAppointments: todayItems,
       currentMonthAppointments: currentMonthItems,
       nextMonthAppointments: nextMonthItems,
-      validAppointments: validItems,
       currentMonthLabel: formatMonthLabel(referenceDate),
       nextMonthLabel: formatMonthLabel(nextMonthDate),
     };
@@ -816,13 +832,6 @@ const FinancaScreen = () => {
       appointments: nextMonthAppointments,
       emptyText: 'Nenhum agendamento válido no próximo mês.',
     }),
-    receivables: buildInsight({
-      title: 'Recebimentos',
-      subtitle: 'Mês atual + próximo',
-      totals: periodTotals,
-      appointments: validAppointments,
-      emptyText: 'Nenhum recebimento previsto neste período.',
-    }),
   }), [
     currentMonthAppointments,
     currentMonthLabel,
@@ -830,10 +839,8 @@ const FinancaScreen = () => {
     nextMonthAppointments,
     nextMonthLabel,
     nextMonthTotals,
-    periodTotals,
     todayAppointments,
     todayTotals,
-    validAppointments,
   ]);
 
   const selectedInsight = selectedInsightKey ? insights[selectedInsightKey] : null;
@@ -1132,20 +1139,6 @@ const FinancaScreen = () => {
           value={formatCurrency(nextMonthTotals.total)}
           detail={`${nextMonthAppointments.length} agendamento(s) · ${nextMonthLabel}`}
           onPress={() => setSelectedInsightKey('nextMonth')}
-        />
-        <View style={styles.divider} />
-        <MetricRow
-          label="Sinais pagos"
-          value={formatCurrency(periodTotals.deposit)}
-          detail="Mês atual + próximo"
-          onPress={() => setSelectedInsightKey('receivables')}
-        />
-        <View style={styles.divider} />
-        <MetricRow
-          label="Falta pagar"
-          value={formatCurrency(periodTotals.remaining)}
-          detail="Mês atual + próximo"
-          onPress={() => setSelectedInsightKey('receivables')}
         />
       </View>
 
@@ -1462,15 +1455,32 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: colors.darkGray,
   },
-  progressValue: {
-    fontSize: 24,
+  moneyPair: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  moneyCell: {
+    flex: 1,
+    borderRadius: 10,
+    backgroundColor: 'rgba(165, 133, 102, 0.1)',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  // Texto escuro: o cinza sobre o fundo bege fica com pouco contraste.
+  moneyCellLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  moneyCellValue: {
+    marginTop: 2,
+    fontSize: 17,
     fontWeight: '800',
     color: colors.text,
   },
-  progressDetail: {
-    marginTop: 2,
-    fontSize: 13,
-    color: colors.darkGray,
+  moneyCellValueLarge: {
+    fontSize: 21,
   },
   progressTrack: {
     height: 12,
