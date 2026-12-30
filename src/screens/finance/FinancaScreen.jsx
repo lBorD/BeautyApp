@@ -490,16 +490,30 @@ const MONEY_CELL_PADDING = 10;
 const MONEY_CELL_VALUE_SIZE = 17;
 const MONEY_CELL_VALUE_MIN_SIZE = 9;
 
-// Linha so de leitura do card: nome e detalhe a esquerda, valor a direita. Sem
-// seta, porque nao abre nada.
-const InfoRow = ({ label, value, detail, large = false }) => (
-  <View style={styles.metricRow}>
-    <View style={styles.metricTextArea}>
+// Linha so de leitura do card, sem seta, porque nao abre nada. O leitor de
+// tela le a linha como um item so, com o nome junto do valor.
+//
+// Normal: nome e detalhe a esquerda, valor a direita. O texto tem largura
+// minima e o valor encolhe se faltar espaco, para "atendimentos" nao partir no
+// meio em tela estreita com letra maior.
+//
+// `stacked` (o "Ate agora", com o valor grande): nome e detalhe em cima e o
+// valor embaixo, com a largura toda.
+const InfoRow = ({ label, value, detail, stacked = false }) => (
+  <View
+    style={stacked ? null : styles.metricRow}
+    accessible
+    accessibilityLabel={`${label}: ${value}. ${detail}`}
+  >
+    <View style={stacked ? null : [styles.metricTextArea, styles.infoRowTextArea]}>
       <Text style={styles.metricLabel}>{label}</Text>
       <Text style={styles.metricDetail}>{detail}</Text>
     </View>
     <Text
-      style={[styles.metricValue, large && styles.progressTotalValue]}
+      style={stacked ? styles.progressTotalValue : styles.infoRowValue}
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      minimumFontScale={0.6}
       maxFontSizeMultiplier={MONEY_MAX_FONT_MULTIPLIER}
     >
       {value}
@@ -605,7 +619,7 @@ const MonthProgressCard = ({ progress, referenceDate }) => {
             label="Até agora"
             value={formatCurrency(progress.done)}
             detail={doneText}
-            large
+            stacked
           />
           {showDepositSplit ? (
             <DepositSplit lineLabel="Até agora" deposit={progress.doneDeposit} net={progress.doneNet} />
@@ -1551,8 +1565,24 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   progressTotalValue: {
-    fontSize: 21,
+    marginTop: 4,
+    fontSize: 24,
+    fontWeight: '800',
     color: colors.text,
+  },
+  // Texto da linha com largura minima: sem ela, o valor grande espremia o nome
+  // e partia "atendimentos" no meio em tela estreita com letra maior.
+  infoRowTextArea: {
+    minWidth: 110,
+  },
+  // Escuro, e nao o bege do metricValue: o bege sobre branco fica com pouco
+  // contraste para 16pt.
+  infoRowValue: {
+    flexShrink: 1,
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.text,
+    textAlign: 'right',
   },
   progressTrack: {
     height: 12,
