@@ -8,6 +8,7 @@ import {
   Text,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
@@ -20,6 +21,7 @@ import { listAppointments } from '../../services/private/appointmentAPI';
 import { fetchMonthlySummary } from '../../services/private/financeAPI';
 import { getAppointmentTotal } from '../calendar/appointmentPricing';
 import MonthlyBarChart from './MonthlyBarChart';
+import { getSharedFontSize } from './sharedFontSize';
 import {
   CHART_METRICS,
   MONTH_LONG_LABELS,
@@ -480,61 +482,121 @@ const MonthPickerModal = ({
 
 const pluralize = (count, singular, plural) => `${count} ${count === 1 ? singular : plural}`;
 
-// Uma caixa do par "Total | Fora os sinais" do card "Faturado ate aqui". O
-// leitor de tela fala o nome da linha junto, para a caixa nao ficar solta.
-const MoneyCell = ({ lineLabel, label, value, large }) => (
+// Teto do aumento de letra nos valores do card. Em 320pt (iPhone SE ou zoom de
+// tela) com "Texto maior", sem teto o valor nao cabia e saia com reticencias.
+const MONEY_MAX_FONT_MULTIPLIER = 1.3;
+const MONEY_PAIR_GAP = 8;
+const MONEY_CELL_PADDING = 10;
+const MONEY_CELL_VALUE_SIZE = 17;
+const MONEY_CELL_VALUE_MIN_SIZE = 9;
+
+// Linha so de leitura do card, sem seta, porque nao abre nada. O leitor de
+// tela le a linha como um item so, com o nome junto do valor.
+//
+// Normal: nome e detalhe a esquerda, valor a direita. O texto tem largura
+// minima e o valor encolhe se faltar espaco, para "atendimentos" nao partir no
+// meio em tela estreita com letra maior.
+//
+// `stacked` (o "Ate agora", com o valor grande): nome e detalhe em cima e o
+// valor embaixo, com a largura toda.
+const InfoRow = ({ label, value, detail, stacked = false }) => (
   <View
-    style={styles.moneyCell}
+    style={stacked ? null : styles.metricRow}
     accessible
-    accessibilityLabel={`${lineLabel}, ${label}: ${formatCurrency(value)}`}
+    accessibilityLabel={`${label}: ${value}. ${detail}`}
   >
-    {/* Rotulo numa linha so: se "Fora os sinais" quebrasse e "Total" nao, os
-        dois valores da mesma linha ficariam em alturas diferentes. */}
+    <View style={stacked ? null : [styles.metricTextArea, styles.infoRowTextArea]}>
+      <Text style={styles.metricLabel}>{label}</Text>
+      <Text style={styles.metricDetail}>{detail}</Text>
+    </View>
+    <Text
+      style={stacked ? styles.progressTotalValue : styles.infoRowValue}
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      minimumFontScale={0.6}
+      maxFontSizeMultiplier={MONEY_MAX_FONT_MULTIPLIER}
+    >
+      {value}
+    </Text>
+  </View>
+);
+
+// Uma caixa do "Ate agora". O leitor de tela fala o nome da linha junto, para
+// a caixa nao ficar solta.
+const MoneyCell = ({ lineLabel, label, text, fontSize }) => (
+  <View style={styles.moneyCell} accessible accessibilityLabel={`${lineLabel}, ${label}: ${text}`}>
+    {/* Rotulo numa linha so: se um quebrasse e o outro nao, os valores lado a
+        lado ficariam em alturas diferentes. */}
     <Text
       style={styles.moneyCellLabel}
       numberOfLines={1}
       adjustsFontSizeToFit
       minimumFontScale={0.8}
-      maxFontSizeMultiplier={1.3}
+      maxFontSizeMultiplier={MONEY_MAX_FONT_MULTIPLIER}
     >
       {label}
     </Text>
-    {/* Tela de 320pt (iPhone SE ou zoom de tela) com "Texto maior" e valor de
-        5 digitos: com piso de 0.7 o iOS cortava o valor com reticencias. O
-        teto de 1.3 no aumento e o piso de 0.5 garantem o valor inteiro. */}
+    {/* O tamanho vem de fora, igual para as duas caixas. O ajuste automatico
+        fica so de reserva, se a estimativa errar. */}
     <Text
-      style={[styles.moneyCellValue, large && styles.moneyCellValueLarge]}
+      style={[styles.moneyCellValue, { fontSize }]}
       numberOfLines={1}
       adjustsFontSizeToFit
       minimumFontScale={0.5}
-      maxFontSizeMultiplier={1.3}
+      maxFontSizeMultiplier={MONEY_MAX_FONT_MULTIPLIER}
     >
-      {formatCurrency(value)}
+      {text}
     </Text>
   </View>
 );
 
-// Linha so de leitura do card: o nome, o detalhe e o valor com e sem os sinais
-// lado a lado (#156). Sem seta, porque nao abre nada.
-const ProgressLine = ({ label, detail, total, net, large = false }) => (
-  <View>
-    <Text style={styles.metricLabel}>{label}</Text>
-    <Text style={styles.metricDetail}>{detail}</Text>
-    <View style={styles.moneyPair}>
-      <MoneyCell lineLabel={label} label="Total" value={total} large={large} />
-      <MoneyCell lineLabel={label} label="Fora os sinais" value={net} large={large} />
+// Pedido dela (#156): embaixo do total do "Ate agora", de onde ele veio. As
+// duas caixas somam o total.
+const DepositSplit = ({ lineLabel, deposit, net }) => {
+  const { fontScale } = useWindowDimensions();
+  const [textWidth, setTextWidth] = useState(0);
+  const items = [
+    { label: 'Sinais', text: formatCurrency(deposit) },
+    { label: 'Fora os sinais', text: formatCurrency(net) },
+  ];
+  const fontSize = getSharedFontSize(items.map((item) => item.text), textWidth, {
+    baseSize: MONEY_CELL_VALUE_SIZE,
+    minSize: MONEY_CELL_VALUE_MIN_SIZE,
+    fontScale: Math.min(fontScale || 1, MONEY_MAX_FONT_MULTIPLIER),
+  });
+
+  const handleLayout = (event) => {
+    const width = Math.max((event.nativeEvent.layout.width - MONEY_PAIR_GAP) / 2 - MONEY_CELL_PADDING * 2, 0);
+    // So muda com diferenca real, para o onLayout nao ficar redesenhando a toa.
+    setTextWidth((current) => (Math.abs(current - width) < 0.5 ? current : width));
+  };
+
+  return (
+    <View style={styles.moneyPair} onLayout={handleLayout}>
+      {items.map((item) => (
+        <MoneyCell
+          key={item.label}
+          lineLabel={lineLabel}
+          label={item.label}
+          text={item.text}
+          fontSize={fontSize}
+        />
+      ))}
     </View>
-  </View>
-);
+  );
+};
 
 // "Faturado ate aqui" do mes de hoje (#150): quanto ja entrou e quanto ainda
-// falta ate o fim do mes, com e sem os sinais que as clientes ja pagaram
+// falta ate o fim do mes. No "Ate agora", quanto entrou de sinal e fora dele
 // (#156). E um complemento, entao fica depois do Dia a dia e pode ser
 // desligado em Configuracoes > Recursos opcionais.
 const MonthProgressCard = ({ progress, referenceDate }) => {
   const monthName = MONTH_LONG_LABELS[referenceDate.getMonth()];
   const lastDayText = formatAppointmentDate(endOfMonth(referenceDate));
   const hasAppointments = progress.doneCount + progress.upcomingCount > 0;
+  // Sem sinal no que ja foi feito, as caixas so repetiriam o total com um
+  // "Sinais R$ 0,00": fica so o total. Isso cobre o mes sem nenhum sinal.
+  const showDepositSplit = progress.doneDeposit > 0;
   // Barra com algum valor nunca fica vazia, mesmo abaixo de 1%.
   const fillPercent = progress.done > 0 ? Math.max(progress.percent, 2) : 0;
   const doneText = progress.doneCount > 0
@@ -553,13 +615,15 @@ const MonthProgressCard = ({ progress, referenceDate }) => {
 
       {hasAppointments ? (
         <>
-          <ProgressLine
+          <InfoRow
             label="Até agora"
+            value={formatCurrency(progress.done)}
             detail={doneText}
-            total={progress.done}
-            net={progress.doneNet}
-            large
+            stacked
           />
+          {showDepositSplit ? (
+            <DepositSplit lineLabel="Até agora" deposit={progress.doneDeposit} net={progress.doneNet} />
+          ) : null}
           <View
             style={styles.progressTrack}
             accessibilityRole="progressbar"
@@ -570,23 +634,24 @@ const MonthProgressCard = ({ progress, referenceDate }) => {
           </View>
           <Text style={styles.progressPercent}>{progress.percent}% do previsto para {monthName}</Text>
 
+          {/* Pedido dela (#156): o que falta e o previsto so com o total. */}
           <View style={styles.divider} />
-          <ProgressLine
+          <InfoRow
             label="Falta no mês"
+            value={formatCurrency(progress.upcoming)}
             detail={upcomingText}
-            total={progress.upcoming}
-            net={progress.upcomingNet}
           />
           <View style={styles.divider} />
-          <ProgressLine
+          <InfoRow
             label="Previsto no mês"
+            value={formatCurrency(progress.expected)}
             detail="O que já foi feito + o que falta"
-            total={progress.expected}
-            net={progress.expectedNet}
           />
-          <Text style={styles.noteText}>
-            Fora os sinais: tirando o que as clientes já pagaram de sinal.
-          </Text>
+          {showDepositSplit ? (
+            <Text style={styles.noteText}>
+              Fora os sinais: tirando o que as clientes já pagaram de sinal.
+            </Text>
+          ) : null}
         </>
       ) : (
         <Text style={styles.noteText}>Nenhum atendimento agendado em {monthName} ainda.</Text>
@@ -1474,16 +1539,17 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: colors.darkGray,
   },
+  // gap e padding entram na conta do tamanho de letra (DepositSplit).
   moneyPair: {
     flexDirection: 'row',
-    gap: 8,
+    gap: MONEY_PAIR_GAP,
     marginTop: 8,
   },
   moneyCell: {
     flex: 1,
     borderRadius: 10,
     backgroundColor: 'rgba(165, 133, 102, 0.1)',
-    paddingHorizontal: 10,
+    paddingHorizontal: MONEY_CELL_PADDING,
     paddingVertical: 8,
   },
   // Texto escuro: o cinza sobre o fundo bege fica com pouco contraste.
@@ -1494,12 +1560,29 @@ const styles = StyleSheet.create({
   },
   moneyCellValue: {
     marginTop: 2,
-    fontSize: 17,
+    fontSize: MONEY_CELL_VALUE_SIZE,
     fontWeight: '800',
     color: colors.text,
   },
-  moneyCellValueLarge: {
-    fontSize: 21,
+  progressTotalValue: {
+    marginTop: 4,
+    fontSize: 24,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  // Texto da linha com largura minima: sem ela, o valor grande espremia o nome
+  // e partia "atendimentos" no meio em tela estreita com letra maior.
+  infoRowTextArea: {
+    minWidth: 110,
+  },
+  // Escuro, e nao o bege do metricValue: o bege sobre branco fica com pouco
+  // contraste para 16pt.
+  infoRowValue: {
+    flexShrink: 1,
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.text,
+    textAlign: 'right',
   },
   progressTrack: {
     height: 12,
