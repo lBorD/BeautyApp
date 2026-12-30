@@ -488,12 +488,26 @@ const MoneyCell = ({ lineLabel, label, value, large }) => (
     accessible
     accessibilityLabel={`${lineLabel}, ${label}: ${formatCurrency(value)}`}
   >
-    <Text style={styles.moneyCellLabel}>{label}</Text>
+    {/* Rotulo numa linha so: se "Fora os sinais" quebrasse e "Total" nao, os
+        dois valores da mesma linha ficariam em alturas diferentes. */}
+    <Text
+      style={styles.moneyCellLabel}
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      minimumFontScale={0.8}
+      maxFontSizeMultiplier={1.3}
+    >
+      {label}
+    </Text>
+    {/* Tela de 320pt (iPhone SE ou zoom de tela) com "Texto maior" e valor de
+        5 digitos: com piso de 0.7 o iOS cortava o valor com reticencias. O
+        teto de 1.3 no aumento e o piso de 0.5 garantem o valor inteiro. */}
     <Text
       style={[styles.moneyCellValue, large && styles.moneyCellValueLarge]}
       numberOfLines={1}
       adjustsFontSizeToFit
-      minimumFontScale={0.7}
+      minimumFontScale={0.5}
+      maxFontSizeMultiplier={1.3}
     >
       {formatCurrency(value)}
     </Text>
