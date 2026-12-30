@@ -480,9 +480,14 @@ const MonthPickerModal = ({
 
 const pluralize = (count, singular, plural) => `${count} ${count === 1 ? singular : plural}`;
 
-// Uma caixa do par "Total | Fora os sinais" do card "Faturado ate aqui".
-const MoneyCell = ({ label, value, large }) => (
-  <View style={styles.moneyCell} accessible accessibilityLabel={`${label}: ${formatCurrency(value)}`}>
+// Uma caixa do par "Total | Fora os sinais" do card "Faturado ate aqui". O
+// leitor de tela fala o nome da linha junto, para a caixa nao ficar solta.
+const MoneyCell = ({ lineLabel, label, value, large }) => (
+  <View
+    style={styles.moneyCell}
+    accessible
+    accessibilityLabel={`${lineLabel}, ${label}: ${formatCurrency(value)}`}
+  >
     <Text style={styles.moneyCellLabel}>{label}</Text>
     <Text
       style={[styles.moneyCellValue, large && styles.moneyCellValueLarge]}
@@ -502,8 +507,8 @@ const ProgressLine = ({ label, detail, total, net, large = false }) => (
     <Text style={styles.metricLabel}>{label}</Text>
     <Text style={styles.metricDetail}>{detail}</Text>
     <View style={styles.moneyPair}>
-      <MoneyCell label="Total" value={total} large={large} />
-      <MoneyCell label="Fora os sinais" value={net} large={large} />
+      <MoneyCell lineLabel={label} label="Total" value={total} large={large} />
+      <MoneyCell lineLabel={label} label="Fora os sinais" value={net} large={large} />
     </View>
   </View>
 );
