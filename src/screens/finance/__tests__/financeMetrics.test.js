@@ -204,12 +204,48 @@ describe('financeMetrics', () => {
       expect(progress).toEqual({
         done: 230.5,
         doneCount: 2,
+        doneDeposit: 0,
+        doneNet: 230.5,
         upcoming: 169.5,
         upcomingCount: 2,
         upcomingDeposit: 50,
+        upcomingNet: 119.5,
         expected: 400,
+        expectedNet: 350,
         percent: 57,
       });
+    });
+
+    it('tira os sinais do que ja foi feito, do que falta e do previsto (#156)', () => {
+      const progress = buildMonthProgress([
+        appointment(3, 9, 10, { total: 100, depositAmount: 30 }),
+        appointment(14, 14, 15, { total: 80, depositAmount: 80, status: 'completed' }),
+        appointment(20, 9, 10, { total: 60.1, depositAmount: 20.05 }),
+        appointment(28, 9, 10, { total: 45 }),
+      ], TODAY);
+
+      expect(progress.done).toBe(180);
+      expect(progress.doneDeposit).toBe(110);
+      expect(progress.doneNet).toBe(70);
+      expect(progress.upcoming).toBe(105.1);
+      expect(progress.upcomingDeposit).toBe(20.05);
+      expect(progress.upcomingNet).toBe(85.05);
+      expect(progress.expected).toBe(285.1);
+      expect(progress.expectedNet).toBe(155.05);
+      // O percentual continua sobre o total, nao sobre o fora os sinais.
+      expect(progress.percent).toBe(63);
+    });
+
+    it('fora os sinais nunca fica negativo, nem no que ja foi feito', () => {
+      const progress = buildMonthProgress([
+        appointment(3, 9, 10, { total: 50, depositAmount: 80 }),
+        appointment(20, 9, 10, { total: 40, depositAmount: 100 }),
+      ], TODAY);
+
+      expect(progress.doneDeposit).toBe(50);
+      expect(progress.doneNet).toBe(0);
+      expect(progress.upcomingNet).toBe(0);
+      expect(progress.expectedNet).toBe(0);
     });
 
     it('usa a conta de valor e sinal que a tela passar', () => {
@@ -251,10 +287,14 @@ describe('financeMetrics', () => {
       expect(buildMonthProgress([], TODAY)).toEqual({
         done: 0,
         doneCount: 0,
+        doneDeposit: 0,
+        doneNet: 0,
         upcoming: 0,
         upcomingCount: 0,
         upcomingDeposit: 0,
+        upcomingNet: 0,
         expected: 0,
+        expectedNet: 0,
         percent: 0,
       });
       expect(buildMonthProgress(undefined, TODAY).expected).toBe(0);
