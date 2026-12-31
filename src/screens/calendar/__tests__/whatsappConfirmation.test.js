@@ -61,6 +61,19 @@ describe('mensagem de confirmacao', () => {
     expect(fillConfirmationMessage('[Procedimentos]', item, NOW)).toBe('Design, Henna e Buço');
   });
 
+  it('mae e filha: o procedimento repetido sai uma vez, com a contagem', () => {
+    const item = appointment({
+      services: [
+        { serviceName: 'Maquiagem' },
+        { serviceName: 'Maquiagem' },
+        { serviceName: 'Penteado' },
+      ],
+    });
+
+    expect(getConfirmationServiceNames(item)).toEqual(['Maquiagem (2x)', 'Penteado']);
+    expect(fillConfirmationMessage('[Procedimentos]', item, NOW)).toBe('Maquiagem (2x) e Penteado');
+  });
+
   it('cai no nome juntado pela API quando nao ha lista de servicos', () => {
     const item = appointment({ services: [], serviceName: 'Design + Henna' });
 

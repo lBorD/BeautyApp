@@ -9,21 +9,40 @@ import { formatCurrency, isSameCurrencyAmount, roundCurrency } from '../../utils
 // manda na edicao, e o catalogo vivo entra so para servico adicionado agora ou
 // quando a usuaria pede o preco de hoje de proposito.
 
-export const buildServiceSnapshotMap = (snapshots = []) => new Map(
-  snapshots.map((item) => [Number(item.serviceId ?? item.id), item]),
-);
+// Os snapshots de cada servico, na ordem do agendamento. E uma lista porque o
+// mesmo servico pode aparecer mais de uma vez (#148), cada ocorrencia com o
+// seu preco combinado.
+export const buildServiceSnapshotMap = (snapshots = []) => snapshots.reduce((map, item) => {
+  const serviceId = Number(item.serviceId ?? item.id);
+  map.set(serviceId, [...(map.get(serviceId) || []), item]);
+  return map;
+}, new Map());
 
 const findCatalogService = (catalogServices, serviceId) => catalogServices
   .find((item) => Number(item.id) === Number(serviceId));
+
+// Mesmo pareamento da API: a 1a ocorrencia de um servico fica com o 1o
+// snapshot dele, a 2a com o 2o, e assim por diante. Ocorrencia sem snapshot e
+// a que foi adicionada agora.
+const pairWithSnapshots = (serviceIds, snapshotById) => {
+  const seen = new Map();
+
+  return serviceIds.map((serviceId) => {
+    const id = Number(serviceId);
+    const position = seen.get(id) || 0;
+    seen.set(id, position + 1);
+
+    return { serviceId: id, snapshot: snapshotById.get(id)?.[position] || null };
+  });
+};
 
 export const resolveAppointmentServices = ({
   serviceIds = [],
   snapshotById = new Map(),
   catalogServices = [],
   refreshPrices = false,
-}) => serviceIds
-  .map((serviceId) => {
-    const snapshot = snapshotById.get(Number(serviceId));
+}) => pairWithSnapshots(serviceIds, snapshotById)
+  .map(({ serviceId, snapshot }) => {
     const catalogService = findCatalogService(catalogServices, serviceId);
 
     // Servico que saiu do catalogo continua resolvendo pelo snapshot, inclusive
@@ -32,15 +51,14 @@ export const resolveAppointmentServices = ({
   })
   .filter(Boolean);
 
-// Divergiu em preco ou duracao? Servico adicionado agora nao conta, porque ja
-// nasce com o valor de hoje; servico fora do catalogo tambem nao, porque nao
+// Divergiu em preco ou duracao? Ocorrencia adicionada agora nao conta, porque
+// ja nasce com o valor de hoje; servico fora do catalogo tambem nao, porque nao
 // existe com o que comparar.
 export const hasCatalogPriceUpdate = ({
   serviceIds = [],
   snapshotById = new Map(),
   catalogServices = [],
-}) => serviceIds.some((serviceId) => {
-  const snapshot = snapshotById.get(Number(serviceId));
+}) => pairWithSnapshots(serviceIds, snapshotById).some(({ serviceId, snapshot }) => {
   const catalogService = findCatalogService(catalogServices, serviceId);
 
   if (!snapshot || !catalogService) {
