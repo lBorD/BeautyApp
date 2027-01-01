@@ -30,7 +30,11 @@ export const changeAccountSettings = async (changes) => {
   changeVersion += 1;
   const generationAtStart = getAccountSettingsGeneration();
   const previous = getAccountSettings();
-  await setAccountSettings({ ...previous, ...changes });
+  const optimistic = { ...previous, ...changes };
+  if (changes.financeDisplay && typeof changes.financeDisplay === 'object') {
+    optimistic.financeDisplay = { ...previous.financeDisplay, ...changes.financeDisplay };
+  }
+  await setAccountSettings(optimistic);
 
   try {
     const saved = await patchAccountSettings(changes);

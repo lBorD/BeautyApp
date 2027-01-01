@@ -16,6 +16,11 @@ export const DEFAULT_ACCOUNT_SETTINGS = Object.freeze({
   // Card "Faturado ate aqui" no Financeiro (#150, lBorD/api#82). Nasce ligado,
   // como na API: so mostra informacao, e a dona desliga se nao quiser ver.
   monthProgressEnabled: true,
+  financeDisplay: Object.freeze({
+    comparePreviousYear: true, monthlyChart: true, yearAccumulated: true, dayByDay: true,
+    monthProgressSignals: true, monthProgressNetUpcoming: false, summaryNet: false,
+    clientData: false, hideValues: false,
+  }),
   // Confirmacao pelo WhatsApp (#159, lBorD/api#85). O texto vazio quer dizer
   // "a mensagem padrao do app" (ver calendar/whatsappConfirmation.js).
   whatsappConfirmationEnabled: false,
@@ -46,10 +51,20 @@ const hasDefaultType = (key, value) => (
     : typeof value === typeof DEFAULT_ACCOUNT_SETTINGS[key]
 );
 
-export const normalizeAccountSettings = (value) => SETTING_KEYS.reduce((settings, key) => ({
-  ...settings,
-  [key]: hasDefaultType(key, value?.[key]) ? value[key] : DEFAULT_ACCOUNT_SETTINGS[key],
-}), {});
+export const normalizeAccountSettings = (value) => SETTING_KEYS.reduce((settings, key) => {
+  if (key === 'financeDisplay') {
+    const source = value?.financeDisplay;
+    settings.financeDisplay = Object.keys(DEFAULT_ACCOUNT_SETTINGS.financeDisplay).reduce((display, subkey) => ({
+      ...display,
+      [subkey]: typeof source?.[subkey] === 'boolean'
+        ? source[subkey]
+        : DEFAULT_ACCOUNT_SETTINGS.financeDisplay[subkey],
+    }), {});
+    return settings;
+  }
+  settings[key] = hasDefaultType(key, value?.[key]) ? value[key] : DEFAULT_ACCOUNT_SETTINGS[key];
+  return settings;
+}, {});
 
 const emit = () => {
   listeners.forEach((listener) => listener(currentSettings));
