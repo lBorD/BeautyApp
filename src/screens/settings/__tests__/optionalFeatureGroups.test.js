@@ -18,8 +18,10 @@ describe('resumo do grupo fechado', () => {
     })).toBe('2 de 4 ligados');
   });
 
-  it('grupo de um recurso so diz se esta ligado', () => {
-    expect(getGroupSummary(finance, { monthProgressEnabled: true })).toBe('Ligado');
+  it('conta as opções financeiras, inclusive as aninhadas', () => {
+    expect(finance.features).toHaveLength(10);
+    expect(getGroupSummary(finance, { monthProgressEnabled: true })).toBe('1 de 10 ligado');
+    expect(getGroupSummary(finance, { financeDisplay: { hideValues: true } })).toBe('1 de 10 ligado');
   });
 
   it('a regua e o texto da mensagem nao contam como recurso', () => {

@@ -11,7 +11,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import colors from '../../constants/colors';
 import useAccountSettings from '../../hooks/useAccountSettings';
-import { changeAccountSetting, refreshAccountSettings } from '../../services/accountSettings';
+import { changeAccountSetting, changeAccountSettings, refreshAccountSettings } from '../../services/accountSettings';
 import { isSessionExpiredError } from '../../services/sessionManager';
 import ConfirmationMessagesManager from './ConfirmationMessagesManager';
 import CollapsibleSection from '../../components/CollapsibleSection';
@@ -61,7 +61,11 @@ const OptionalFeaturesSection = () => {
     setSavingKey(key);
 
     try {
-      await changeAccountSetting(key, value);
+      if (key.startsWith('financeDisplay.')) {
+        await changeAccountSettings({ financeDisplay: { [key.slice('financeDisplay.'.length)]: value } });
+      } else {
+        await changeAccountSetting(key, value);
+      }
     } catch (error) {
       if (!isSessionExpiredError(error)) {
         console.error('Erro ao salvar recurso opcional:', error.response?.data || error.message);
@@ -100,13 +104,19 @@ const OptionalFeaturesSection = () => {
 
           {group.features.map((feature) => (
             <React.Fragment key={feature.key}>
-              <View style={styles.featureRow}>
+              <View style={[
+                styles.featureRow,
+                (feature.key === 'financeDisplay.monthProgressSignals'
+                  || feature.key === 'financeDisplay.monthProgressNetUpcoming') && styles.nestedFeatureRow,
+              ]}>
                 <View style={styles.featureText}>
                   <Text style={styles.featureTitle}>{feature.title}</Text>
                   <Text style={styles.featureDescription}>{feature.description}</Text>
                 </View>
                 <Switch
-                  value={settings[feature.key]}
+                  value={feature.key.startsWith('financeDisplay.')
+                    ? settings.financeDisplay?.[feature.key.slice('financeDisplay.'.length)]
+                    : settings[feature.key]}
                   onValueChange={(value) => handleToggle(feature.key, value)}
                   disabled={savingKey !== null}
                   trackColor={{ false: colors.lightGray, true: colors.primary }}
@@ -214,6 +224,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
+  },
+  nestedFeatureRow: {
+    marginLeft: 14,
+    paddingLeft: 10,
+    borderLeftWidth: 2,
+    borderLeftColor: colors.border,
   },
   featureText: {
     flexShrink: 1,

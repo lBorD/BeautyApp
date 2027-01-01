@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   RefreshControl,
   ScrollView,
@@ -11,7 +12,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import colors from '../../constants/colors';
 import useAccountSettings from '../../hooks/useAccountSettings';
@@ -22,6 +23,7 @@ import { fetchMonthlySummary } from '../../services/private/financeAPI';
 import { getAppointmentTotal } from '../calendar/appointmentPricing';
 import MonthlyBarChart from './MonthlyBarChart';
 import { getSharedFontSize } from './sharedFontSize';
+import { changeAccountSettings } from '../../services/accountSettings';
 import {
   CHART_METRICS,
   MONTH_LONG_LABELS,
@@ -47,10 +49,11 @@ const statusLabels = {
   completed: 'Concluído',
 };
 
-const formatCurrency = (value = 0) => Number(value || 0).toLocaleString('pt-BR', {
+let currencyValuesHidden = false;
+const formatCurrency = (value = 0) => (currencyValuesHidden ? 'R$ ••••' : Number(value || 0).toLocaleString('pt-BR', {
   style: 'currency',
   currency: 'BRL',
-});
+}));
 
 const formatCount = (value = 0) => String(Number(value || 0));
 
@@ -590,13 +593,13 @@ const DepositSplit = ({ lineLabel, deposit, net }) => {
 // falta ate o fim do mes. No "Ate agora", quanto entrou de sinal e fora dele
 // (#156). E um complemento, entao fica depois do Dia a dia e pode ser
 // desligado em Configuracoes > Recursos opcionais.
-const MonthProgressCard = ({ progress, referenceDate }) => {
+const MonthProgressCard = ({ progress, referenceDate, display }) => {
   const monthName = MONTH_LONG_LABELS[referenceDate.getMonth()];
   const lastDayText = formatAppointmentDate(endOfMonth(referenceDate));
   const hasAppointments = progress.doneCount + progress.upcomingCount > 0;
   // Sem sinal no que ja foi feito, as caixas so repetiriam o total com um
   // "Sinais R$ 0,00": fica so o total. Isso cobre o mes sem nenhum sinal.
-  const showDepositSplit = progress.doneDeposit > 0;
+  const showDepositSplit = display.monthProgressSignals && progress.doneDeposit > 0;
   // Barra com algum valor nunca fica vazia, mesmo abaixo de 1%.
   const fillPercent = progress.done > 0 ? Math.max(progress.percent, 2) : 0;
   const doneText = progress.doneCount > 0
@@ -641,13 +644,19 @@ const MonthProgressCard = ({ progress, referenceDate }) => {
             value={formatCurrency(progress.upcoming)}
             detail={upcomingText}
           />
+          {display.monthProgressNetUpcoming && progress.upcomingDeposit > 0 ? (
+            <DepositSplit lineLabel="Falta no mês" deposit={progress.upcomingDeposit} net={progress.upcomingNet} />
+          ) : null}
           <View style={styles.divider} />
           <InfoRow
             label="Previsto no mês"
             value={formatCurrency(progress.expected)}
             detail="O que já foi feito + o que falta"
           />
-          {showDepositSplit ? (
+          {display.monthProgressNetUpcoming && progress.upcomingDeposit > 0 ? (
+            <DepositSplit lineLabel="Previsto no mês" deposit={progress.doneDeposit + progress.upcomingDeposit} net={progress.expectedNet} />
+          ) : null}
+          {display.monthProgressNetUpcoming && progress.upcomingDeposit > 0 ? (
             <Text style={styles.noteText}>
               Fora os sinais: tirando o que as clientes já pagaram de sinal.
             </Text>
@@ -675,6 +684,9 @@ const getPhaseNote = (phase) => {
 const FinancaScreen = () => {
   const topPadding = useScreenTopPadding();
   const accountSettings = useAccountSettings();
+  const navigation = useNavigation();
+  const display = accountSettings.financeDisplay || {};
+  currencyValuesHidden = display.hideValues === true;
   const initialYear = new Date().getFullYear();
 
   // Dia a dia: agendamentos do mes atual e do proximo.
@@ -828,7 +840,8 @@ const FinancaScreen = () => {
 
   const selectedEntry = entries[selectedMonthIndex];
   const previousYear = year - 1;
-  const chartMetric = CHART_METRICS.find((metric) => metric.key === metricKey) || CHART_METRICS[0];
+  const chartMetrics = display.clientData ? CHART_METRICS : CHART_METRICS.filter((metric) => metric.key !== 'clientsServed');
+  const chartMetric = chartMetrics.find((metric) => metric.key === metricKey) || chartMetrics[0];
   const formatChartValue = chartMetric.isCurrency ? formatCurrency : formatCount;
   const hasSummary = summary.year === year;
   const hasPreviousYearData = hasSummary && hasAnyMovement(entries, 'previous');
@@ -951,6 +964,17 @@ const FinancaScreen = () => {
       )}
     >
       <Text style={styles.title}>Financeiro</Text>
+      <TouchableOpacity
+        style={styles.hideValuesButton}
+        onPress={() => changeAccountSettings({ financeDisplay: { hideValues: !display.hideValues } }).catch((error) => {
+          if (!isSessionExpiredError(error)) Alert.alert('Erro', 'Não foi possível salvar agora. Tente novamente.');
+        })}
+        accessibilityRole="button"
+        accessibilityLabel={display.hideValues ? 'Mostrar valores' : 'Ocultar valores'}
+      >
+        <Ionicons name={display.hideValues ? 'eye-outline' : 'eye-off-outline'} size={18} color={colors.primary} />
+        <Text style={styles.hideValuesText}>{display.hideValues ? 'Mostrar valores' : 'Ocultar valores'}</Text>
+      </TouchableOpacity>
 
       {/* Um lugar so para escolher o periodo (#150): setas para andar mes a mes
           e o nome do mes abre a lista. Fica fora do card para nao sumir
@@ -1009,7 +1033,7 @@ const FinancaScreen = () => {
             <View style={styles.sectionHeaderRow}>
               <View style={styles.sectionTitleArea}>
                 <Text style={styles.sectionTitle}>Resumo de {selectedMonthName}</Text>
-                <Text style={styles.sectionSubtitle}>comparado com {selectedMonthName} de {previousYear}</Text>
+                {display.comparePreviousYear ? <Text style={styles.sectionSubtitle}>comparado com {selectedMonthName} de {previousYear}</Text> : null}
               </View>
               {summaryLoading ? <ActivityIndicator size="small" color={colors.primary} /> : null}
             </View>
@@ -1018,32 +1042,37 @@ const FinancaScreen = () => {
               <ComparisonCell
                 label="Faturamento"
                 value={formatCurrency(selectedCurrent.revenue)}
-                previousText={`${previousYear}: ${formatCurrency(selectedPrevious.revenue)}`}
-                variation={calculateVariation(selectedCurrent.revenue, selectedPrevious.revenue)}
+                previousText={display.comparePreviousYear ? `${previousYear}: ${formatCurrency(selectedPrevious.revenue)}` : ''}
+                variation={display.comparePreviousYear ? calculateVariation(selectedCurrent.revenue, selectedPrevious.revenue) : { kind: 'none' }}
               />
               <ComparisonCell
                 label="Atendimentos"
                 value={formatCount(selectedCurrent.appointments)}
-                previousText={`${previousYear}: ${formatCount(selectedPrevious.appointments)}`}
-                variation={calculateVariation(selectedCurrent.appointments, selectedPrevious.appointments)}
+                previousText={display.comparePreviousYear ? `${previousYear}: ${formatCount(selectedPrevious.appointments)}` : ''}
+                variation={display.comparePreviousYear ? calculateVariation(selectedCurrent.appointments, selectedPrevious.appointments) : { kind: 'none' }}
               />
               <ComparisonCell
                 label="Ticket médio"
                 value={formatAverage(selectedCurrent.averageTicket, selectedCurrent.appointments)}
-                previousText={`${previousYear}: ${formatAverage(selectedPrevious.averageTicket, selectedPrevious.appointments)}`}
-                variation={calculateAverageVariation(
+                previousText={display.comparePreviousYear ? `${previousYear}: ${formatAverage(selectedPrevious.averageTicket, selectedPrevious.appointments)}` : ''}
+                variation={display.comparePreviousYear ? calculateAverageVariation(
                   selectedCurrent.averageTicket,
                   selectedCurrent.appointments,
                   selectedPrevious.averageTicket,
                   selectedPrevious.appointments,
-                )}
+                ) : { kind: 'none' }}
               />
-              <ComparisonCell
+              {display.clientData ? <ComparisonCell
                 label="Clientes atendidas"
                 value={formatCount(selectedCurrent.clientsServed)}
                 previousText={`${previousYear}: ${formatCount(selectedPrevious.clientsServed)}`}
                 variation={calculateVariation(selectedCurrent.clientsServed, selectedPrevious.clientsServed)}
-              />
+              /> : null}
+              {display.summaryNet ? <View style={styles.summaryNet}>
+                <Text style={styles.summaryNetTitle}>Sinais e fora os sinais</Text>
+                <Text style={styles.summaryNetText}>Sinais: {formatCurrency(selectedCurrent.deposits)}</Text>
+                <Text style={styles.summaryNetText}>Fora os sinais: {formatCurrency(Math.max(selectedCurrent.revenue - selectedCurrent.deposits, 0))}</Text>
+              </View> : null}
             </View>
 
             {selectedCurrent.canceled > 0 ? (
@@ -1082,10 +1111,10 @@ const FinancaScreen = () => {
             ) : null}
           </View>
 
-          <View style={styles.section}>
+          {display.monthlyChart ? <View style={styles.section}>
             <Text style={styles.sectionTitle}>Mês a mês</Text>
             <View style={styles.metricToggle} accessibilityRole="radiogroup">
-              {CHART_METRICS.map((metric) => {
+              {chartMetrics.map((metric) => {
                 const isActive = metric.key === metricKey;
 
                 return (
@@ -1117,9 +1146,9 @@ const FinancaScreen = () => {
             {!hasPreviousYearData ? (
               <Text style={styles.noteText}>Ainda não há atendimentos em {previousYear} para comparar.</Text>
             ) : null}
-          </View>
+          </View> : null}
 
-          <View style={styles.section}>
+          {display.yearAccumulated ? <View style={styles.section}>
             <Text style={styles.sectionTitle}>Acumulado do ano</Text>
             <Text style={styles.sectionSubtitle}>
               {yearToDateLabel}: {year} x {previousYear}
@@ -1156,9 +1185,9 @@ const FinancaScreen = () => {
                 O mês atual ainda está em andamento: conta o que já está agendado.
               </Text>
             ) : null}
-          </View>
+          </View> : null}
 
-          <View style={styles.section}>
+          {display.clientData ? <View style={styles.section}>
             <Text style={styles.sectionTitle}>Clientes</Text>
             <View style={styles.clientsGrid}>
               <View style={styles.clientsCell}>
@@ -1181,7 +1210,7 @@ const FinancaScreen = () => {
               variation={calculateVariation(yearToDateCurrent.newClients, yearToDatePrevious.newClients)}
             />
             <Text style={styles.noteText}>Nova = primeiro atendimento com você naquele mês.</Text>
-          </View>
+          </View> : null}
         </>
       ) : (
         <View style={[styles.section, styles.placeholderSection]}>
@@ -1194,7 +1223,7 @@ const FinancaScreen = () => {
         </View>
       )}
 
-      <View style={styles.section}>
+      {display.dayByDay ? <View style={styles.section}>
         <Text style={styles.sectionTitle}>Dia a dia</Text>
         {operationsError ? (
           <View style={styles.inlineError}>
@@ -1224,14 +1253,19 @@ const FinancaScreen = () => {
           detail={`${nextMonthAppointments.length} agendamento(s) · ${nextMonthLabel}`}
           onPress={() => setSelectedInsightKey('nextMonth')}
         />
-      </View>
+      </View> : null}
 
       {/* Sem os agendamentos do mes nao ha o que mostrar: o erro e o "Tentar"
           ficam so no Dia a dia, logo acima. Enquanto o "Tentar" carrega depois
           de uma falha, o card continua escondido. */}
       {accountSettings.monthProgressEnabled && operationsLoaded && !operationsError ? (
-        <MonthProgressCard progress={monthProgress} referenceDate={referenceDate} />
+        <MonthProgressCard progress={monthProgress} referenceDate={referenceDate} display={display} />
       ) : null}
+
+      <TouchableOpacity style={styles.settingsShortcut} onPress={() => navigation.navigate('Configurações')} accessibilityRole="button" accessibilityLabel="Escolher o que aparece aqui">
+        <Ionicons name="options-outline" size={18} color={colors.primary} />
+        <Text style={styles.settingsShortcutText}>Escolher o que aparece aqui</Text>
+      </TouchableOpacity>
 
       <InsightModal
         insight={selectedInsight}
@@ -1254,6 +1288,32 @@ const FinancaScreen = () => {
 };
 
 const styles = StyleSheet.create({
+  hideValuesButton: {
+    minHeight: 44,
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+  },
+  hideValuesText: { color: colors.primary, fontSize: 14, fontWeight: '700' },
+  settingsShortcut: {
+    minHeight: 44,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    marginVertical: 12,
+  },
+  settingsShortcutText: { color: colors.primary, fontSize: 14, fontWeight: '700' },
+  summaryNet: { marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border },
+  summaryNetTitle: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  summaryNetText: { color: colors.darkGray, fontSize: 13, marginTop: 4 },
   container: {
     flex: 1,
     backgroundColor: colors.background,

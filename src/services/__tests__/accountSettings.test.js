@@ -44,6 +44,7 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      financeDisplay: { comparePreviousYear: true, monthlyChart: true, yearAccumulated: true, dayByDay: true, monthProgressSignals: true, monthProgressNetUpcoming: false, summaryNet: false, clientData: false, hideValues: false },
       whatsappConfirmationEnabled: false,
       whatsappConfirmationTemplate: '',
       whatsappConfirmationTemplates: [],
@@ -63,10 +64,24 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      financeDisplay: { comparePreviousYear: true, monthlyChart: true, yearAccumulated: true, dayByDay: true, monthProgressSignals: true, monthProgressNetUpcoming: false, summaryNet: false, clientData: false, hideValues: false },
       whatsappConfirmationEnabled: false,
       whatsappConfirmationTemplate: '',
       whatsappConfirmationTemplates: [],
     });
+  });
+
+
+  it('normaliza cada preferência financeira e remove subchaves desconhecidas', () => {
+    const { store } = loadModules();
+    expect(store.normalizeAccountSettings({ financeDisplay: {
+      comparePreviousYear: false, monthlyChart: 'sim', hideValues: true, antiga: true,
+    } }).financeDisplay).toEqual({
+      comparePreviousYear: false, monthlyChart: true, yearAccumulated: true, dayByDay: true,
+      monthProgressSignals: true, monthProgressNetUpcoming: false, summaryNet: false,
+      clientData: false, hideValues: true,
+    });
+    expect(store.normalizeAccountSettings({ financeDisplay: [] }).financeDisplay.hideValues).toBe(false);
   });
 
   it('as varias mensagens sao lista; outro tipo cai na lista vazia', () => {
@@ -157,6 +172,7 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      financeDisplay: { comparePreviousYear: true, monthlyChart: true, yearAccumulated: true, dayByDay: true, monthProgressSignals: true, monthProgressNetUpcoming: false, summaryNet: false, clientData: false, hideValues: false },
       whatsappConfirmationEnabled: false,
       whatsappConfirmationTemplate: '',
       whatsappConfirmationTemplates: [],
@@ -180,6 +196,7 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      financeDisplay: { comparePreviousYear: true, monthlyChart: true, yearAccumulated: true, dayByDay: true, monthProgressSignals: true, monthProgressNetUpcoming: false, summaryNet: false, clientData: false, hideValues: false },
       whatsappConfirmationEnabled: false,
       whatsappConfirmationTemplate: '',
       whatsappConfirmationTemplates: [],
@@ -249,6 +266,7 @@ describe('preferencias da conta', () => {
       durationRulerEnabled: true,
       homeServiceEnabled: false,
       monthProgressEnabled: true,
+      financeDisplay: { comparePreviousYear: true, monthlyChart: true, yearAccumulated: true, dayByDay: true, monthProgressSignals: true, monthProgressNetUpcoming: false, summaryNet: false, clientData: false, hideValues: false },
       whatsappConfirmationEnabled: false,
       whatsappConfirmationTemplate: '',
       whatsappConfirmationTemplates: [],
@@ -281,6 +299,22 @@ describe('preferencias da conta', () => {
 });
 
 describe('varias preferencias de uma vez', () => {
+  it('mescla uma subchave financeira sem perder as outras e envia PATCH parcial', async () => {
+    const { accountAPI, store, service } = loadModules();
+    accountAPI.patchAccountSettings.mockImplementation(async (changes) => ({
+      ...store.getAccountSettings(),
+      financeDisplay: { ...store.getAccountSettings().financeDisplay, ...changes.financeDisplay },
+    }));
+
+    await service.changeAccountSettings({ financeDisplay: { hideValues: true } });
+
+    expect(accountAPI.patchAccountSettings).toHaveBeenCalledWith({ financeDisplay: { hideValues: true } });
+    expect(store.getAccountSettings().financeDisplay).toEqual(expect.objectContaining({
+      hideValues: true,
+      monthlyChart: true,
+    }));
+  });
+
   it('manda as duas num PATCH so e volta as duas se a API recusar', async () => {
     const { accountAPI, store, service } = loadModules();
     accountAPI.patchAccountSettings.mockRejectedValue(new Error('400'));

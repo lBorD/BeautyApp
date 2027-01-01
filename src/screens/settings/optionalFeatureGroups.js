@@ -36,11 +36,16 @@ export const FEATURE_GROUPS = [
     icon: 'cash',
     hint: 'Só você vê o Financeiro.',
     features: [
-      {
-        key: 'monthProgressEnabled',
-        title: 'Faturado até aqui',
-        description: 'Mostrar quanto já foi feito no mês e quanto ainda falta.',
-      },
+      { key: 'monthProgressEnabled', title: 'Faturado até aqui', description: 'Mostrar o que já foi feito e o que falta no mês.' },
+      { key: 'financeDisplay.monthProgressSignals', title: 'Sinais no “Até agora”', description: 'Separar sinais e o valor fora os sinais.' },
+      { key: 'financeDisplay.monthProgressNetUpcoming', title: 'Fora os sinais no que falta e no previsto', description: 'Mostrar o valor sem os sinais já pagos.' },
+      { key: 'financeDisplay.comparePreviousYear', title: 'Comparar com o ano anterior', description: 'Ver como o mês mudou em relação ao ano passado.' },
+      { key: 'financeDisplay.monthlyChart', title: 'Gráfico mês a mês', description: 'Ver os resultados dos meses em um gráfico.' },
+      { key: 'financeDisplay.yearAccumulated', title: 'Acumulado do ano', description: 'Comparar os resultados somados desde janeiro.' },
+      { key: 'financeDisplay.dayByDay', title: 'Dia a dia', description: 'Ver os valores de hoje e dos próximos meses.' },
+      { key: 'financeDisplay.summaryNet', title: 'Fora os sinais no Resumo', description: 'Mostrar sinais e o valor sem os sinais no mês.' },
+      { key: 'financeDisplay.clientData', title: 'Dados de clientes', description: 'Mostrar clientes atendidas, novas e cadastradas.' },
+      { key: 'financeDisplay.hideValues', title: 'Abrir com os valores escondidos', description: 'Esconder valores em dinheiro ao abrir o Financeiro.' },
     ],
   },
 ];
@@ -48,7 +53,9 @@ export const FEATURE_GROUPS = [
 // "Nenhum ligado", "1 ligado", "2 de 4 ligados".
 export const getGroupSummary = (group, settings) => {
   const total = group.features.length;
-  const enabled = group.features.filter((feature) => settings?.[feature.key] === true).length;
+  const enabled = group.features.filter((feature) => (feature.key.startsWith('financeDisplay.')
+    ? settings?.financeDisplay?.[feature.key.slice('financeDisplay.'.length)]
+    : settings?.[feature.key]) === true).length;
 
   if (enabled === 0) {
     return 'Nenhum ligado';
